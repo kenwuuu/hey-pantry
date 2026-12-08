@@ -1,0 +1,390 @@
+import { describe, expect, it } from 'vitest'
+import { createDefaultKitchen, normaliseConfig } from '../config/defaultKitchen'
+import { fmtImperial, fmtMetric } from '../ui/common/units'
+import { checkSpec, surfaceOptics } from './specCheck'
+import { buildCameraModel, floorToImageHomography, inFrame, projectFloor, projectPoint } from './camera'
+import { applyHomography, estimateHomography, invert3, reprojectionRms } from './homography'
+import { aimAngles, aimImageCenter, frustumRay, projectorPose, solveProjection } from './projector'
+import { computeProximity } from './proximity'
+import { overlappingCabinets, placeCabinet, placeDevice } from './layout'
+import { bestCandidate, comfortPenalty, withoutVisibilityRules } from './proximity'
+import { taskSurfaceIds } from '../inventory/taskSurfaces'
+import type { InventoryItem } from '../contracts/inventory'
+import { initialSelection, stepSelection } from './selection'
+import { constrainToWalkable, projectableSurfaces, surfaceFace } from './surfaces'
+import { dot3, norm3, sub3, v2, v3 } from './vec'
+
+const cfg = createDefaultKitchen()
+const cam = buildCameraModel(cfg.camera)
+const faces = projectableSurfaces(cfg)
+
+describe('camera model', () => {
+  it('projects the target to the principal point', () => {
+    const p = projectPoint(cam, cfg.camera.target)!
+    expect(p.u).toBeCloseTo(cam.cx, 6)
+    expect(p.v).toBeCloseTo(cam.cy, 6)
+  })
+  it('keeps image orientation: higher points appear higher, +X appears to the right from this pose', () => {
+    const a = projectPoint(cam, v3(1.7, 1.05, 0.35))!
+    const up = projectPoint(cam, v3(1.7, 1.05, 1.35))!
+    expect(up.v).toBeLessThan(a.v)
+    // camera sits at the far right corner looking toward the back-left; a point toward
+    // the back wall from the target lies to the camera's right
+    const towardBack = projectPoint(cam, v3(1.7, 0.4, 0.35))!
+    expect(towardBack.u).toBeGreaterThan(a.u)
+  })
+  it('sees the walkable floor in front of every projectable surface', () => {
+    for (const f of faces) {
+      const stand = constrainToWalkable(v2(f.center.x + f.normal.x * 0.9, f.center.y + f.normal.y * 0.9), cfg)
+      const px = projectFloor(cam, stand)
+      expect(px && inFrame(cam, px), `floor in front of ${f.id}`).toBeTruthy()
+    }
+  })
+})
+
+describe('homography', () => {
+  it('recovers the analytic floor homography from markers', () => {
+    const H = estimateHomography(
+      cfg.floorCalibration.map((c) => ({ x: c.image.u, y: c.image.v })),
+      cfg.floorCalibration.map((c) => c.floor),
+    )!
+    const truth = invert3(floorToImageHomography(cam))!
+    const px = projectFloor(cam, v2(2.2, 1.5))!
+    const a = applyHomography(H, { x: px.u, y: px.v })!
+    const b = applyHomography(truth, { x: px.u, y: px.v })!
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(0.01)
+    expect(Math.hypot(a.x - 2.2, a.y - 1.5)).toBeLessThan(0.01)
+    expect(reprojectionRms(H, cfg.floorCalibration.map((c) => ({ x: c.image.u, y: c.image.v })), cfg.floorCalibration.map((c) => c.floor))).toBeLessThan(0.005)
+  })
+})
+
+describe('projector', () => {
+  it('can cover every projectable door with the default throw', () => {
+    for (const f of faces) {
+      const { panDeg, tiltDeg } = aimAngles(cfg.projector.position, f.center)
+      const sol = solveProjection(cfg.projector, panDeg, tiltDeg, f, 250)
+      expect(sol.footprint, f.id).not.toBeNull()
+      expect(sol.contentFits, f.id).toBe(true)
+      expect(sol.pxPerCm).toBeGreaterThan(4)
+      expect(sol.projectedLux).toBeGreaterThan(200)
+    }
+  })
+  it('places the door centre at the raster centre when aimed at it', () => {
+    const f = surfaceFace(cfg.cabinets.find((c) => c.id === 'U2')!, cfg)
+    const { panDeg, tiltDeg } = aimAngles(cfg.projector.position, f.center)
+    const sol = solveProjection(cfg.projector, panDeg, tiltDeg, f, 250)
+    const c = applyHomography(sol.prewarp!, { x: 0.5, y: 0.5 })!
+    expect(c.x).toBeCloseTo(640, 0)
+    expect(c.y).toBeCloseTo(360, 0)
+  })
+})
+
+describe('proximity + selection', () => {
+  const at = (x: number, y: number) => computeProximity(cfg, faces, v2(x, y))
+  it('prefers the cabinet in front of the operator', () => {
+    const e = at(1.05, 1.0).filter((p) => p.eligible).sort((a, b) => a.distanceM - b.distanceM)
+    expect(e[0].surfaceId).toBe('U2')
+  })
+  it('marks surfaces behind the operator ineligible', () => {
+    const p1 = at(1.05, 1.0).find((p) => p.surfaceId === 'P1')!
+    expect(p1.eligible).toBe(false)
+  })
+  it('applies dwell and hysteresis', () => {
+    let s = initialSelection()
+    s = stepSelection(s, at(1.05, 1.0), cfg.selection, 33).state
+    expect(s.activeId).toBe('U2')
+    // step to the U2/U3 boundary: inside hysteresis band, must not switch however long we wait
+    for (let i = 0; i < 60; i++) s = stepSelection(s, at(1.45, 1.0), cfg.selection, 33).state
+    expect(s.activeId).toBe('U2')
+    // clearly in front of U3: switches only after dwell
+    let switchedAt = -1
+    for (let i = 0; i < 60 && switchedAt < 0; i++) {
+      const r = stepSelection(s, at(1.85, 1.0), cfg.selection, 33)
+      s = r.state
+      if (r.transition) switchedAt = (i + 1) * 33
+    }
+    expect(s.activeId).toBe('U3')
+    expect(switchedAt).toBeGreaterThanOrEqual(cfg.selection.dwellMs)
+    expect(switchedAt).toBeLessThan(cfg.selection.dwellMs + 40)
+  })
+})
+
+describe('body facing', () => {
+  // corner between the back run (U1–U4) and the left run (U5/U6): two doors at similar range
+  const p = v2(1.0, 1.0)
+  const near2 = () => computeProximity(cfg, faces, p).filter((e) => e.eligible).sort((a, b) => a.distanceM - b.distanceM).slice(0, 2)
+
+  it('has two comparable candidates at the test point', () => {
+    const [a, b] = near2()
+    expect(b.distanceM - a.distanceM).toBeLessThan(0.05)
+    expect(new Set([a.surfaceId, b.surfaceId])).toEqual(new Set(["U2", "U5"]))
+  })
+
+  it('the surface the operator is turned toward wins a near tie', () => {
+    for (const target of near2()) {
+      const h = Math.atan2(target.closest.y - p.y, target.closest.x - p.x)
+      const best = bestCandidate(computeProximity(cfg, faces, p, h, 0.9))
+      expect(best?.surfaceId).toBe(target.surfaceId)
+    }
+  })
+
+  it('a weak facing estimate has no effect (distance only)', () => {
+    const plain = computeProximity(cfg, faces, p)
+    const weak = computeProximity(cfg, faces, p, Math.PI / 2, 0.2)
+    weak.forEach((e, i) => {
+      if (Number.isFinite(e.scoreM)) expect(e.scoreM).toBeCloseTo(plain[i].scoreM, 9)
+      expect(e.eligible).toBe(plain[i].eligible)
+    })
+  })
+
+  it('only a confident estimate can exclude a surface the operator has turned their back on', () => {
+    const away = Math.PI / 2 // facing into the room, back to the back wall
+    const back = (c: number) => computeProximity(cfg, faces, v2(1.5, 0.9), away, c).find((e) => e.surfaceId === 'U3')!
+    expect(back(0.95).reason).toBe('not-facing')
+    expect(back(0.5).eligible).toBe(true)
+  })
+
+  it('can be switched off', () => {
+    const off = { ...cfg, selection: { ...cfg.selection, useFacing: false } }
+    const e = computeProximity(off, faces, p, 0, 1)
+    expect(e.every((x) => Number.isNaN(x.gazeAngleDeg))).toBe(true)
+  })
+})
+
+describe('layout placement', () => {
+  const cab = (id: string) => cfg.cabinets.find((c) => c.id === id)!
+
+  it('the default kitchen has no overlapping cabinets', () => {
+    expect([...overlappingCabinets(cfg)]).toEqual([])
+  })
+
+  it('slides a cabinet along its wall, keeping the grab point under the cursor', () => {
+    const u3 = cab('U3')
+    const r = placeCabinet(cfg, u3, v2(2.6, 0.3), 0.2)
+    expect(r.wall).toBe('back')
+    expect(r.offset).toBeCloseTo(2.4, 2)
+  })
+
+  it('snaps an edge to a neighbouring cabinet', () => {
+    const u3 = cab('U3')
+    const u2 = cab('U2')
+    // drop U3 so its left edge lands 2 cm past U2's right edge
+    const r = placeCabinet(cfg, u3, v2(u2.offset + u2.width + 0.02 + 0.1, 0.3), 0.1)
+    // lands on a cabinet edge (U2's end, or the base cabinet aligned below it)
+    expect(r.snappedTo).not.toBeNull()
+    const edges = cfg.cabinets.filter((c) => c.wall === 'back' && c.id !== 'U3').flatMap((c) => [c.offset, c.offset + c.width, c.offset - u3.width, c.offset + c.width - u3.width])
+    expect(edges.some((e) => Math.abs(e - r.offset) < 1e-9)).toBe(true)
+    expect(Math.abs(r.offset - (u2.offset + u2.width))).toBeLessThanOrEqual(0.0201)
+  })
+
+  it('stays inside the wall', () => {
+    const u4 = cab('U4')
+    const r = placeCabinet(cfg, u4, v2(9, 0.3), 0)
+    expect(r.offset + u4.width).toBeLessThanOrEqual(cfg.room.width + 1e-9)
+  })
+
+  it('moves to another wall only when clearly nearer it', () => {
+    const u1 = cab('U1')
+    expect(placeCabinet(cfg, u1, v2(0.3, 0.4), 0.3).wall).toBe('back') // corner: ambiguous, stay
+    const r = placeCabinet(cfg, u1, v2(0.2, 2.4), 0.3)
+    expect(r.wall).toBe('left')
+    expect(r.offset).toBeCloseTo(2.4 - u1.width / 2, 1)
+  })
+
+  it('flags overlaps', () => {
+    const u2 = cab('U2')
+    const moved = { ...cfg, cabinets: cfg.cabinets.map((c) => (c.id === 'U3' ? { ...c, offset: u2.offset + 0.2 } : c)) }
+    const o = overlappingCabinets(moved)
+    expect(o.has('U2') && o.has('U3')).toBe(true)
+  })
+
+  it('keeps devices inside the room on a 1 cm grid', () => {
+    const p = placeDevice(cfg, v3(-1, 1.234567, 9))
+    expect(p.x).toBeGreaterThan(0)
+    expect(p.y).toBeCloseTo(1.23, 9)
+    expect(p.z).toBeLessThan(cfg.room.height)
+  })
+})
+
+describe('kitchen spec', () => {
+  const cab = (id: string) => cfg.cabinets.find((c) => c.id === id)!
+
+  it('default doors leave the content area as before (margin only)', () => {
+    const f = surfaceFace(cab('U2'), cfg)
+    expect(f.contentWidth).toBeCloseTo(0.7 * (1 - 2 * cfg.surfaceMargin), 9)
+    expect(f.contentOffset.x).toBeCloseTo(0, 9)
+    expect(f.contentOffset.y).toBeCloseTo(0, 9)
+  })
+
+  it('a bottom handle pushes content up; a shaker frame keeps it on the panel', () => {
+    const c = cab('U2')
+    const h = surfaceFace({ ...c, door: { handle: 'bottom', handleClearM: 0.1 } as never }, cfg)
+    expect(h.contentHeight).toBeCloseTo(c.height - 0.1 - c.height * cfg.surfaceMargin, 9)
+    expect(h.contentOffset.y).toBeGreaterThan(0)
+    const s = surfaceFace({ ...c, door: { style: 'shaker', railM: 0.08 } as never }, cfg)
+    expect(s.contentWidth).toBeCloseTo(c.width - 0.16, 9)
+    // eye-level band of a tall door: top/bottom rails are outside the band, so only the width shrinks
+    const p = cab('P1')
+    const sp = surfaceFace({ ...p, door: { style: 'shaker', railM: 0.08 } as never }, cfg)
+    expect(sp.contentHeight).toBeCloseTo(surfaceFace(p, cfg).contentHeight, 9)
+  })
+
+  it('glass doors are not projection surfaces, and the check says why', () => {
+    const next = { ...cfg, cabinets: cfg.cabinets.map((c) => (c.id === 'U1' ? { ...c, door: { style: 'glass' } as never } : c)) }
+    expect(projectableSurfaces(next).some((f) => f.id === 'U1')).toBe(false)
+    expect(checkSpec(next, fmtMetric).some((i) => i.target === 'U1' && /glass/.test(i.message))).toBe(true)
+  })
+
+  it('lens shift: the mount aims the image centre, not the lens axis, at the door', () => {
+    const proj = { ...cfg.projector, lensOffset: 1 }
+    const f = faces[0]
+    const a = aimImageCenter(proj, f.center)
+    expect(a.tiltDeg).toBeGreaterThan(aimAngles(proj.position, f.center).tiltDeg)
+    const centreRay = frustumRay(projectorPose(proj, a.panDeg, a.tiltDeg), 0, 0)
+    expect(dot3(centreRay, norm3(sub3(f.center, proj.position)))).toBeCloseTo(1, 9)
+  })
+
+  it('flags elements past the wall end, a throw ratio outside the zoom range, and dim projection', () => {
+    const next = {
+      ...cfg,
+      cabinets: cfg.cabinets.map((c) => (c.id === 'U4' ? { ...c, offset: cfg.room.width - 0.3 } : c)),
+      projector: { ...cfg.projector, throwRatio: 2.5, lumens: 300 },
+    }
+    const issues = checkSpec(next, fmtMetric)
+    expect(issues.some((i) => i.level === 'bad' && i.target === 'U4' && /past the end/.test(i.message))).toBe(true)
+    expect(issues.some((i) => i.level === 'bad' && /zoom range/.test(i.message))).toBe(true)
+    expect(issues.some((i) => /washes out/.test(i.message) && /lm/.test(i.message))).toBe(true)
+  })
+
+  it('the default kitchen only warns about contrast with all lights on', () => {
+    const issues = checkSpec(cfg, fmtMetric)
+    expect(issues.filter((i) => i.level === 'bad')).toEqual([])
+    expect(issues.map((i) => i.area)).toEqual(['projector'])
+    expect(surfaceOptics(cfg).every((o) => o.fits && o.inFocus && o.inMountLimits)).toBe(true)
+  })
+
+  it('older saved configs gain the new sections', () => {
+    const old = structuredClone(cfg) as Partial<typeof cfg>
+    delete old.environment
+    delete old.occupant
+    const n = normaliseConfig(old)!
+    expect(n.environment.roomLightLux).toBeGreaterThan(0)
+    expect(n.occupant.heightM).toBeGreaterThan(1)
+    expect(normaliseConfig({ version: 2 })).toBeNull()
+  })
+
+  it('formats lengths for real-world entry', () => {
+    expect(fmtImperial(0.9144)).toBe('3′ 0″')
+    expect(fmtImperial(0.3)).toBe('11¾″')
+    expect(fmtImperial(4.2)).toBe('13′ 9⅜″')
+    expect(fmtMetric(0.34)).toBe('34 cm')
+    expect(fmtMetric(2.6)).toBe('2.60 m')
+  })
+})
+
+describe('visibility rules', () => {
+  const corner = v2(0.85, 0.85)
+  const byId = (es: ReturnType<typeof computeProximity>) => Object.fromEntries(es.map((e) => [e.surfaceId, e]))
+
+  it('with every rule off, the score is the original floor distance + facing', () => {
+    const off = withoutVisibilityRules(cfg)
+    for (const [x, y, h, c] of [[0.85, 0.85, null, 1], [1.5, 1.2, 1.0, 0.9], [2.2, 1.0, -Math.PI / 2, 0.5]] as const) {
+      const trust = Math.min(1, Math.max(0, (c - 0.3) / 0.45))
+      for (const e of computeProximity(off, faces, v2(x, y), h, c)) {
+        if (!Number.isFinite(e.scoreM)) continue
+        const g = h === null ? 0 : cfg.selection.gazeWeightM * trust * (1 - Math.cos(Math.atan2(e.closest.y - y, e.closest.x - x) - h))
+        expect(e.scoreM).toBeCloseTo(e.distanceM + g, 9)
+        expect(e.visibleFraction).toBe(1)
+        expect(e.shadowFraction).toBe(0)
+      }
+    }
+  })
+
+  it('in a corner, doors seen edge-on no longer tie with the ones seen square-on', () => {
+    const plain = byId(computeProximity(withoutVisibilityRules(cfg), faces, corner))
+    const now = byId(computeProximity(cfg, faces, corner))
+    // floor distance: the edge-on U1 is within the hysteresis band of the nearest door
+    expect(plain.U1.scoreM - Math.min(plain.U2.scoreM, plain.U5.scoreM)).toBeLessThan(cfg.selection.hysteresisM)
+    // effective distance: it is far behind, and so are the other oblique doors
+    const best = bestCandidate(Object.values(now))!
+    expect(['U2', 'U5']).toContain(best.surfaceId)
+    for (const id of ['U1', 'U3', 'U6']) expect(now[id].scoreM - best.scoreM).toBeGreaterThan(0.25)
+    expect(now.U1.effDistanceM!).toBeGreaterThan(now.U1.distanceM * 1.5)
+  })
+
+  it('comfort cone: no penalty for a glance, the plain penalty from 90°', () => {
+    expect(comfortPenalty(20, 30)).toBe(0)
+    expect(comfortPenalty(30, 30)).toBe(0)
+    expect(comfortPenalty(90, 30)).toBeCloseTo(1, 9)
+    expect(comfortPenalty(180, 30)).toBeCloseTo(2, 9)
+    expect(comfortPenalty(120, 30)).toBeCloseTo(1 - Math.cos((120 * Math.PI) / 180), 9)
+    let prev = -1
+    for (let g = 0; g <= 180; g += 5) {
+      const v = comfortPenalty(g, 30)
+      expect(v).toBeGreaterThanOrEqual(prev)
+      prev = v
+    }
+  })
+
+  it('a tall unit between the eyes and a door blocks it (or penalises it)', () => {
+    const tall = { ...cfg.appliances[0], id: 'TALL', label: 'Tall unit', wall: 'left' as const, offset: 0.4, width: 0.6, depth: 0.9, elevation: 0, height: 2.2 }
+    const withTall = { ...cfg, appliances: [...cfg.appliances, tall] }
+    const f = projectableSurfaces(withTall)
+    const p = v2(1.2, 1.1)
+    const ex = byId(computeProximity(withTall, f, p))
+    expect(ex.U1.reason).toBe('occluded')
+    expect(ex.U1.blockedBy).toBe('TALL')
+    expect(ex.U3.visibleFraction).toBe(1)
+    const pen = byId(computeProximity({ ...withTall, selection: { ...withTall.selection, sightline: 'penalise' } }, f, p))
+    expect(pen.U1.eligible).toBe(true)
+    expect(pen.U1.scoreM - pen.U1.effDistanceM!).toBeCloseTo(withTall.selection.occlusionPenaltyM * (1 - pen.U1.visibleFraction!), 9)
+    const off = byId(computeProximity({ ...withTall, selection: { ...withTall.selection, sightline: 'off' } }, f, p))
+    expect(off.U1.eligible).toBe(true)
+    expect(off.U1.visibleFraction).toBe(1)
+  })
+
+  it("the operator's own shadow excludes a door they are standing in front of", () => {
+    const tallPerson = { ...cfg, occupant: { ...cfg.occupant, heightM: 1.9 } }
+    const f = projectableSurfaces(tallPerson)
+    const p = v2(1.2, 0.75) // at the counter, between the projector and U2
+    const e = byId(computeProximity(tallPerson, f, p))
+    expect(e.U2.reason).toBe('shadowed')
+    expect(e.U2.shadowFraction!).toBeGreaterThanOrEqual(0.4)
+    expect(e.U3.shadowFraction).toBe(0)
+    expect(bestCandidate(Object.values(e))?.surfaceId).not.toBe('U2')
+    const off = byId(computeProximity({ ...tallPerson, selection: { ...tallPerson.selection, bodyShadow: 'off' } }, f, p))
+    expect(off.U2.eligible).toBe(true)
+    // standing well clear of the beam casts no shadow
+    expect(byId(computeProximity(tallPerson, f, v2(1.2, 1.6))).U2.shadowFraction).toBe(0)
+  })
+
+  it('walking fallback: a faded heading still breaks a tie', () => {
+    const p = v2(1.0, 1.0) // corner: U2 and U5 tie within 2 mm
+    const towardBack = -Math.PI / 2
+    const faded = 0.2 // below the trust floor: facing alone has no effect
+    const plain = byId(computeProximity(cfg, faces, p, towardBack, faded))
+    expect(Math.abs(plain.U2.scoreM - plain.U5.scoreM)).toBeLessThan(0.01)
+    const fb = { ...cfg, selection: { ...cfg.selection, walkingFallback: true } }
+    const e = computeProximity(fb, faces, p, towardBack, faded)
+    expect(bestCandidate(e)?.surfaceId).toBe('U2')
+    // it never excludes a door
+    expect(e.filter((x) => x.reason === 'not-facing')).toHaveLength(0)
+  })
+
+  it('recipe hint favours the door holding the current ingredient', () => {
+    const p = v2(1.0, 1.0)
+    const hint = { ...cfg, selection: { ...cfg.selection, taskHint: true } }
+    expect(bestCandidate(computeProximity(hint, faces, p, null, 1, { taskSurfaceIds: ['U5'] }))?.surfaceId).toBe('U5')
+    expect(bestCandidate(computeProximity(hint, faces, p, null, 1, { taskSurfaceIds: ['U2'] }))?.surfaceId).toBe('U2')
+    // switched off, the context is ignored
+    const e = computeProximity(cfg, faces, p, null, 1, { taskSurfaceIds: ['U5'] })
+    expect(e.every((x) => !x.taskBonusM)).toBe(true)
+  })
+
+  it('maps recipe step ingredients to cabinets', () => {
+    const item = (name: string, cabinetId: string): InventoryItem => ({ id: name, name, quantity: 1, unit: 'pcs', reorderAt: 0, cabinetId, shelf: 0, openedOn: null, expiresOn: null, updatedAt: '' })
+    const recipe = { id: 'r', title: 'r', steps: [{ index: 0, instruction: '', ingredients: [{ name: 'Ground cumin', amount: '1 tsp' }, { name: 'Smoked paprika', amount: '1 tsp' }, { name: 'Saffron', amount: 'a pinch' }] }] }
+    expect(taskSurfaceIds(recipe, 0, [item('Ground cumin', 'U3'), item('Smoked paprika', 'U3'), item('Rice', 'U1')])).toEqual(['U3'])
+    expect(taskSurfaceIds(recipe, 5, [])).toEqual([])
+  })
+})

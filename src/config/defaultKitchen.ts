@@ -1,0 +1,133 @@
+import type { FloorCalibrationPoint, KitchenConfig } from '../contracts/kitchen'
+import { buildCameraModel, projectFloor } from '../spatial/camera'
+
+/**
+ * PLACEHOLDER GEOMETRY. These dimensions are typical of an L-shaped residential
+ * kitchen and stand in until the site survey is done. Everything here is
+ * editable in Calibration mode and persisted per browser.
+ *
+ * Plan (kitchen frame, metres; back wall at the top):
+ *
+ *   x→ 0        0.7      1.4      2.1        2.86    3.45      4.2
+ *   y=0 ┌──U1────┬──U2────┬──U3────┬──HOOD────┬──U4───┬─FRIDGE──┐
+ *       │ base   │ sink   │ base   │ RANGE    │ base  │         │
+ *   0.6 ├──┐─────┴────────┴────────┴──────────┴───────┴─────────┤
+ *       │U5│                                              ┌──┐  │
+ *   1.3 │  │                                              │P1│  │
+ *       │U6│                     floor                    └──┘  │
+ *   2.4 ├──┘                                                    │
+ *       │                                               camera ◣│
+ *   3.6 └───────────────────────────────────────────────────────┘
+ */
+const UPPER = { kind: 'upper' as const, depth: 0.34, elevation: 1.42, height: 0.72, projectable: true }
+const BASE = { kind: 'base' as const, depth: 0.58, elevation: 0.1, height: 0.78, projectable: false }
+
+const base: Omit<KitchenConfig, 'floorCalibration'> = {
+  version: 1,
+  name: 'Placeholder L-kitchen 4.2 × 3.6 m',
+  room: { width: 4.2, depth: 3.6, height: 2.6 },
+  cabinets: [
+    { id: 'U1', label: 'U1', wall: 'back', offset: 0.0, width: 0.7, ...UPPER },
+    { id: 'U2', label: 'U2', wall: 'back', offset: 0.7, width: 0.7, ...UPPER },
+    { id: 'U3', label: 'U3', wall: 'back', offset: 1.4, width: 0.7, ...UPPER },
+    { id: 'U4', label: 'U4', wall: 'back', offset: 2.86, width: 0.59, ...UPPER },
+    { id: 'U5', label: 'U5', wall: 'left', offset: 0.62, width: 0.7, ...UPPER },
+    { id: 'U6', label: 'U6', wall: 'left', offset: 1.32, width: 0.7, ...UPPER },
+    { id: 'P1', label: 'P1', kind: 'tall', wall: 'right', offset: 1.1, width: 0.6, depth: 0.6, elevation: 0.1, height: 2.1, projectable: true, projectionBand: { bottom: 1.15, top: 1.85 } },
+    { id: 'B1', label: 'B1', wall: 'back', offset: 0.0, width: 0.8, ...BASE },
+    { id: 'B2', label: 'B2', wall: 'back', offset: 0.8, width: 0.8, ...BASE },
+    { id: 'B3', label: 'B3', wall: 'back', offset: 1.6, width: 0.5, ...BASE },
+    { id: 'B4', label: 'B4', wall: 'back', offset: 2.86, width: 0.59, ...BASE },
+    { id: 'B5', label: 'B5', wall: 'left', offset: 0.62, width: 0.89, ...BASE },
+    { id: 'B6', label: 'B6', wall: 'left', offset: 1.51, width: 0.89, ...BASE },
+    { id: 'F1', label: 'F1', kind: 'upper', wall: 'back', offset: 3.45, width: 0.75, depth: 0.6, elevation: 1.9, height: 0.55, projectable: false },
+  ],
+  appliances: [
+    { id: 'range', label: 'RANGE', kind: 'range', wall: 'back', offset: 2.1, width: 0.76, depth: 0.62, elevation: 0, height: 0.92 },
+    { id: 'hood', label: 'HOOD', kind: 'hood', wall: 'back', offset: 2.1, width: 0.76, depth: 0.5, elevation: 1.55, height: 0.32 },
+    { id: 'sink', label: 'SINK', kind: 'sink', wall: 'back', offset: 0.88, width: 0.64, depth: 0.46, elevation: 0.72, height: 0.2 },
+    { id: 'fridge', label: 'FRIDGE', kind: 'fridge', wall: 'back', offset: 3.45, width: 0.75, depth: 0.72, elevation: 0, height: 1.85 },
+  ],
+  countertops: [
+    { id: 'CT-back-a', wall: 'back', offset: 0, width: 2.1, depth: 0.62, height: 0.92, thickness: 0.04 },
+    { id: 'CT-back-b', wall: 'back', offset: 2.86, width: 0.59, depth: 0.62, height: 0.92, thickness: 0.04 },
+    { id: 'CT-left', wall: 'left', offset: 0.62, width: 1.78, depth: 0.62, height: 0.92, thickness: 0.04 },
+  ],
+  camera: {
+    id: 'cam0',
+    position: { x: 4.02, y: 3.42, z: 2.38 },
+    target: { x: 1.7, y: 1.05, z: 0.35 },
+    resolution: { width: 1280, height: 720 },
+    hfovDeg: 96,
+    nominalFps: 30,
+    model: 'YOLOv8n-pose · 640×384 · CoreML',
+  },
+  projector: {
+    id: 'proj0',
+    position: { x: 2.05, y: 1.85, z: 2.55 },
+    throwRatio: 1.4,
+    resolution: { width: 1280, height: 720 },
+    lumens: 1000,
+    slewRateDegPerSec: 110,
+    panLimitDeg: [-175, 175],
+    tiltLimitDeg: [0, 80],
+    lensOffset: 0,
+    zoomRange: [1.2, 1.6],
+    focusRangeM: [0.8, 6],
+  },
+  surfaceWarps: [],
+  selection: { dwellMs: 650, hysteresisM: 0.1, maxDistanceM: 1.8, maxViewAngleDeg: 78, maxIncidenceDeg: 68, useFacing: true, maxGazeAngleDeg: 110, gazeWeightM: 0.5, facingExcludeConfidence: 0.7,
+    apparentSize: true, gazeToContent: true, comfortConeDeg: 30, sightline: 'exclude', bodyShadow: 'exclude', occlusionPenaltyM: 0.6,
+    walkingFallback: false, walkingWeightM: 0.2, taskHint: false, taskBonusM: 0.15,
+  },
+  tracking: { minConfidence: 0.4, alpha: 0.5, beta: 0.1, coastMs: 900, footOffsetM: 0.2 },
+  surfaceMargin: 0.06,
+  environment: { daylightLux: 110, roomLightLux: 420 },
+  occupant: { heightM: 1.72, shoulderWidthM: 0.4 },
+}
+
+/** Marker positions taped on the floor during calibration (metres). */
+export const DEFAULT_MARKERS: { id: string; x: number; y: number }[] = [
+  { id: 'M1', x: 1.0, y: 1.0 },
+  { id: 'M2', x: 2.4, y: 1.0 },
+  { id: 'M3', x: 3.3, y: 1.4 },
+  { id: 'M4', x: 3.0, y: 2.6 },
+  { id: 'M5', x: 1.2, y: 2.8 },
+  { id: 'M6', x: 2.0, y: 1.9 },
+]
+
+/**
+ * Image positions as an operator would click them: the exact projection plus
+ * a small deterministic click error (~0.5 px).
+ */
+export function markersFromCamera(cfg: Omit<KitchenConfig, 'floorCalibration'>, markers = DEFAULT_MARKERS): FloorCalibrationPoint[] {
+  const cam = buildCameraModel(cfg.camera)
+  return markers.map((m, i) => {
+    const px = projectFloor(cam, m) ?? { u: cam.cx, v: cam.cy }
+    return { id: m.id, floor: { x: m.x, y: m.y }, image: { u: px.u + Math.sin(i * 2.1) * 0.5, v: px.v + Math.cos(i * 1.7) * 0.5 } }
+  })
+}
+
+export function createDefaultKitchen(): KitchenConfig {
+  return { ...structuredClone(base), floorCalibration: markersFromCamera(base) }
+}
+
+/**
+ * Fills sections and parameters added after a config was saved or exported,
+ * so older JSON keeps loading. Returns null if it is not a v1 kitchen config.
+ */
+export function normaliseConfig(raw: unknown): KitchenConfig | null {
+  const cfg = raw as KitchenConfig
+  if (!cfg || cfg.version !== 1 || !Array.isArray(cfg.cabinets) || !cfg.camera || !cfg.projector || !Array.isArray(cfg.floorCalibration)) return null
+  const def = createDefaultKitchen()
+  return {
+    ...cfg,
+    appliances: cfg.appliances ?? [],
+    countertops: cfg.countertops ?? [],
+    surfaceWarps: cfg.surfaceWarps ?? [],
+    selection: { ...def.selection, ...cfg.selection },
+    tracking: { ...def.tracking, ...cfg.tracking },
+    environment: { ...def.environment, ...cfg.environment },
+    occupant: { ...def.occupant, ...cfg.occupant },
+  }
+}

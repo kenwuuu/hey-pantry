@@ -1,0 +1,97 @@
+# Hey Pantry — Spatial Workbench
+
+Engineering dashboard for Hey Pantry. Hey Pantry tracks a person in the kitchen with a
+camera and projects recipe steps onto the nearest suitable cabinet door. The workbench
+covers three areas: **spatial intelligence**, **optical engineering** and
+**computer vision**. It runs fully simulated, with no hardware, and switches to the
+live backend without frontend changes.
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # spatial + simulation tests (vitest)
+npm run build
+```
+
+## Using it
+
+- **Move the operator** (simulation): click the floor in the 3D view or the plan to
+  walk there, drag the violet body to place it, use **W A S D** (hold shift to run),
+  or start a scenario in *01 Twin*. Every view follows: the track, trail, X/Y traces,
+  distances, selected cabinet, projector slew, projected content and event log.
+  **Q / E** turn the operator. Body facing breaks ties between nearby doors.
+- **Visibility rules** in *03 Proximity* decide which door the person can actually see.
+  Each rule has its own switch, and the panel shows which door would win with each one
+  switched off:
+  - **Effective distance:** ranks by how big the content looks, so edge-on doors in a corner lose.
+  - **Facing to content:** facing is measured to the content centre, with a comfort cone.
+  - **Sightline check:** tall units, appliances or counters in the way.
+  - **Body shadow:** the person standing between the projector and the door.
+  - **Walking fallback:** a faded heading still breaks ties.
+  - **Recipe hint:** favours the door that holds the current step's ingredient.
+- **Enter the real kitchen** in *08 Kitchen*: measured fields in cm or inches, with a
+  how-to-measure hint (ⓘ) on each one. The 3D view and the simulation update as you type.
+  - Tabs:
+    - **Room**: width, depth and ceiling.
+    - **Cabinets**:
+      - placement and size;
+      - doors: count, slab/shaker/glass/open, gap, handle edge and keep-out;
+      - finish colour and reflectance, gloss;
+      - which doors get content, and an eye-level band.
+    - **Counters** and **Appliances**.
+    - **Camera**: lens position, aim point, field of view, resolution, fps.
+    - **Projector**:
+      - lens position, or its drop below the ceiling;
+      - throw ratio and zoom range, lens shift, resolution, lumens, focus range, margin;
+      - pan/tilt limits and slew.
+    - **Light, user**: daylight and ceiling-light lux, and the person's height and shoulder width.
+  - **Checks** flags anything that will not work in the real room:
+    - things past a wall end or above the ceiling, overlaps, uppers too close to the counter;
+    - a throw ratio outside the zoom, doors out of focus or out of reach, images too small;
+    - washed-out contrast with the lights on (with the lumens needed);
+    - floor the camera cannot see.
+  - Undo covers field edits and 3D drags alike.
+- **Edit the layout**: press **Edit layout** in the 3D toolbar, or **Drag in 3D** in *08 Kitchen*.
+  - Drag a cabinet along its wall, or across to another wall. Its edges snap to neighbouring
+    cabinets and to wall ends.
+  - Drag the camera, its aim point (the ring on the floor) or the projector.
+  - **Shift**-drag changes height.
+  - Overlapping cabinets turn amber. **⌘Z / Ctrl+Z** undoes, **Esc** finishes.
+  - Edits persist in the browser and can be exported from *09 Calibrate → File*.
+  - Moving the simulated camera re-projects the floor markers. A real install must re-click
+    them in *09 Calibrate → Floor map*.
+- **Views**: Iso / Top / Front / Side / Camera POV / Projector POV. Projector POV is locked
+  to the live mount and follows each slew. Use the toolbar to toggle layers: grid, annotations, camera FOV, coverage,
+  projector frustum, trail, selection zones, proximity, estimation error ε.
+- **Modules** (left rail): Twin · Vision · Proximity · Projection · Voice · Inventory ·
+  Health · Kitchen · Calibrate. The right panel holds each module's telemetry and controls. Modules
+  with a non-spatial artefact (camera image, raster, tables) open a stage below the 3D view.
+- **Provenance tags** on every value: `SIM` simulator truth · `MEAS` measured ·
+  `EST` model estimate · `DER` derived · `CFG` configured.
+
+## Architecture
+
+```
+src/
+  contracts/   typed data contracts shared by everything (frames, events, config, protocol)
+  spatial/     pure geometry: camera model, homography, surfaces, proximity, selection, optics
+  sim/         simulator: person kinematics, synthetic detector, α-β tracker, SimulationProvider
+  providers/   HardwareProvider (WebSocket) + client-side derivation for partial frames
+  inventory/   InventoryRepository (local / HTTP) and stock status
+  voice/       intent grammar
+  state/       zustand store, telemetry ring buffer, provider runtime
+  ui/          React: layout, 3D twin (react-three-fiber), panels, canvases
+```
+
+- The simulation is **causal, not random**. Body motion is seen through the camera
+  model, which produces the bbox and confidence. The tracker estimates the floor position
+  through the operator's homography, which drives proximity, selection, mount slew,
+  footprint, pixel density and illuminance. Hue brightness changes ambient lux, and with
+  it the projection contrast. Noise is smooth and seeded. Faults (camera, inference
+  overload, projector, Hue) enter at the same points real ones would.
+- **Kitchen geometry is placeholder** (`src/config/defaultKitchen.ts`). Enter the real
+  measurements in *08 Kitchen*. Then calibrate in *09 Calibrate* (floor markers, per-door warp), or
+  import a JSON file. Config and inventory persist in the browser's localStorage.
+- Backend contract (FastAPI, WebSocket telemetry, MJPEG, SQLite inventory replacing
+  Airtable): [docs/backend-integration.md](docs/backend-integration.md),
+  [backend/schema.sql](backend/schema.sql).

@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDefaultKitchen } from '../config/defaultKitchen'
+import type { SystemEvent } from '../contracts/events'
+import type { ProviderListeners } from '../contracts/provider'
+import type { TelemetryFrame } from '../contracts/telemetry'
+import type { VoiceCommand } from '../contracts/voice'
+import { LocalInventoryRepository } from '../inventory/repository'
+import { parseUtterance } from '../voice/parser'
+import { SimulationProvider } from './SimulationProvider'
+
+function harness() {
+  const frames: TelemetryFrame[] = []
+  const events: SystemEvent[] = []
+  const voice: VoiceCommand[] = []
+  let invChanged = 0
+  const l: ProviderListeners = {
+    frame: (f) => frames.push(f),
+    event: (e) => events.push(e),
+    voice: (v) => voice.push(v),
+    recipe: () => {},
+    status: () => {},
+    inventoryChanged: () => invChanged++,
+  }
+  const repo = new LocalInventoryRepository()
+  const sim = new SimulationProvider(repo)
+  sim.start(createDefaultKitchen(), l)
+  const last = () => frames[frames.length - 1]
+  return { sim, frames, events, voice, repo, last, invChanged: () => invChanged }
+}
+
+describe('simulation pipeline', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'performance', 'Date'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('acquires a confirmed track that agrees with ground truth', () => {
+    const h = harness()
+    vi.advanceTimersByTime(3000)
+    const f = h.last()
+    expect(f.track.status).toBe('confirmed')
+    const e = Math.hypot(f.track.position!.x - f.truth!.position.x, f.track.position!.y - f.truth!.position.y)
+    expect(e).toBeLessThan(0.12)
+    expect(f.health.camera.fps).toBeGreaterThanOrEqual(28)
+    h.sim.stop()
+  })
+
+  it('walking to a cabinet moves the projection there, with dwell and slew', () => {
+    const h = harness()
+    vi.advanceTimersByTime(1500)
+    h.sim.send({ type: 'sim.setTarget', target: { x: 3.2, y: 1.4 } })
+    vi.advanceTimersByTime(6000)
+    expect(h.last().selection.activeId).toBe('P1')
+    h.sim.send({ type: 'sim.setTarget', target: { x: 1.05, y: 0.86 } })
+    vi.advanceTimersByTime(7000)
+    const f = h.last()
+    expect(f.selection.activeId).toBe('U2')
+    expect(f.projector.surfaceId).toBe('U2')
+    expect(f.projector.shutterOpen).toBe(true)
+    expect(f.projector.contentFits).toBe(true)
+    const trans = h.events.filter((e) => e.kind === 'transition')
+    expect(trans.some((e) => e.data?.to === 'U2')).toBe(true)
+    // the shutter was closed while the mount slewed between surfaces
+    expect(h.frames.some((x) => x.projector.slewing && !x.projector.shutterOpen)).toBe(true)
+    h.sim.stop()
+  })
+
+  it('camera fault: track coasts then drops, projection holds', () => {
+    const h = harness()
+    h.sim.send({ type: 'sim.setTarget', target: { x: 1.05, y: 0.86 } })
+    vi.advanceTimersByTime(5000)
+    h.sim.send({ type: 'sim.fault', fault: 'camera', active: true })
+    vi.advanceTimersByTime(300)
+    expect(h.last().track.status).toBe('coasting')
+    vi.advanceTimersByTime(2000)
+    expect(h.last().track.status).toBe('lost')
+    expect(h.last().selection.activeId).toBe('U2')
+    expect(h.last().health.camera.state).toBe('offline')
+    expect(h.events.some((e) => e.source === 'camera' && e.level === 'error')).toBe(true)
+    h.sim.send({ type: 'sim.fault', fault: 'camera', active: false })
+    vi.advanceTimersByTime(1000)
+    expect(h.last().track.status).toBe('confirmed')
+    h.sim.stop()
+  })
+
+  it('estimates body facing from pose and follows a turn', () => {
+    const h = harness()
+    h.sim.send({ type: 'sim.teleport', position: { x: 2.0, y: 1.6 } })
+    vi.advanceTimersByTime(3000)
+    const errDeg = () => {
+      const f = h.last()
+      return Math.abs(Math.atan2(Math.sin(f.track.heading! - f.truth!.heading), Math.cos(f.track.heading! - f.truth!.heading))) * (180 / Math.PI)
+    }
+    expect(h.last().track.headingSource).toBe('pose')
+    expect(errDeg()).toBeLessThan(30)
+    h.sim.send({ type: 'sim.turn', delta: Math.PI / 2 })
+    vi.advanceTimersByTime(2500)
+    expect(errDeg()).toBeLessThan(30)
+  })
+
+  it('turning toward a different door moves the projection there', () => {
+    const h = harness()
+    // stand in the back-left corner, then face each run of cabinets in turn
+    h.sim.send({ type: 'sim.teleport', position: { x: 1.0, y: 1.0 } })
+    vi.advanceTimersByTime(2500)
+    const faceToward = (x: number, y: number) => {
+      const t = h.last().truth!
+      const want = Math.atan2(y - t.position.y, x - t.position.x)
+      h.sim.send({ type: 'sim.turn', delta: Math.atan2(Math.sin(want - t.heading), Math.cos(want - t.heading)) })
+      vi.advanceTimersByTime(3500)
+      return h.last().selection.activeId
+    }
+    // equidistant (0.66 m) from U2 on the back wall and U5 on the left wall
+    expect(faceToward(0, 1.0)).toBe('U5') // look at the left wall
+    expect(faceToward(1.0, 0)).toBe('U2') // look at the back wall
+    expect(faceToward(0, 1.0)).toBe('U5')
+  })
+
+  it('inference overload halves the frame rate', () => {
+    const h = harness()
+    h.sim.send({ type: 'sim.fault', fault: 'inference-overload', active: true })
+    vi.advanceTimersByTime(3000)
+    expect(h.last().health.camera.fps).toBeLessThanOrEqual(16)
+    expect(h.last().health.camera.state).toBe('degraded')
+    h.sim.stop()
+  })
+
+  it('voice commands execute against inventory, recipe and lights', async () => {
+    const h = harness()
+    h.sim.send({ type: 'sim.setTarget', target: { x: 1.05, y: 1.2 } })
+    vi.advanceTimersByTime(4000)
+    const before = (await h.repo.list()).find((i) => i.name === 'Basmati rice')!.quantity
+    h.sim.send({ type: 'voice.utterance', transcript: 'used 200 grams of basmati rice' })
+    h.sim.send({ type: 'voice.utterance', transcript: 'where is the cumin' })
+    h.sim.send({ type: 'voice.utterance', transcript: 'next step' })
+    h.sim.send({ type: 'voice.utterance', transcript: 'dim the lights to 20 percent' })
+    h.sim.send({ type: 'voice.utterance', transcript: 'sing me a song' })
+    await vi.advanceTimersByTimeAsync(100)
+    const after = (await h.repo.list()).find((i) => i.name === 'Basmati rice')!.quantity
+    expect(after).toBeCloseTo(before - 0.2, 6)
+    expect(h.voice.map((v) => v.status)).toEqual(['executed', 'executed', 'executed', 'executed', 'rejected'])
+    expect(h.last().selection.highlightId).toBe('U3')
+    expect(h.last().health.hue.brightness).toBeCloseTo(0.2)
+    expect(h.invChanged()).toBeGreaterThan(0)
+    h.sim.stop()
+  })
+})
+
+describe('intent parser', () => {
+  it.each([
+    ['next step', 'recipe.next'],
+    ['go to step three', 'recipe.goto'],
+    ["where's the smoked paprika", 'inventory.locate'],
+    ['add two cans of chickpeas to P1', 'inventory.add'],
+    ["we're out of olive oil", 'inventory.use'],
+    ['project on u4', 'projection.pin'],
+    ['follow me', 'projection.release'],
+    ['turn off the lights', 'lights.set'],
+    ['make me a sandwich', 'unknown'],
+  ])('%s → %s', (u, intent) => {
+    expect(parseUtterance(u).name).toBe(intent)
+  })
+  it('extracts amounts and units', () => {
+    expect(parseUtterance('add two cans of chickpeas to P1').slots).toEqual({ item: 'chickpeas', qty: 2, unit: 'pcs', location: 'P1' })
+    expect(parseUtterance('used 200 grams of basmati rice').slots).toEqual({ item: 'basmati rice', qty: 200, unit: 'g' })
+  })
+})

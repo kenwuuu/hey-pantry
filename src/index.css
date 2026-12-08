@@ -1,0 +1,109 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/ibm-plex-mono/600.css';
+
+@theme {
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+
+  --color-ink-950: #08111b;
+  --color-ink-900: #0c1622;
+  --color-ink-850: #0f1b29;
+  --color-ink-800: #132131;
+  --color-ink-700: #1a2b3d;
+  --color-line: #1f3044;
+  --color-line-strong: #2e4560;
+  --color-fg: #f1f5fa;
+  --color-fg-dim: #b4c2d2;
+  --color-fg-mute: #7489a1;
+  --color-cyan: #56c1ff;
+  --color-teal: #34e0c4;
+  --color-amber: #fbbf24;
+  --color-rose: #fb7185;
+  --color-violet: #c4b5fd;
+  --color-slate: #9fb0c3;
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-ink-950);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+input[type='range'] {
+  appearance: none;
+  background: transparent;
+  height: 14px;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--color-line-strong);
+}
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  margin-top: -3.5px;
+  background: var(--color-cyan);
+  border-radius: 0;
+}
+input[type='range']::-moz-range-track {
+  height: 2px;
+  background: var(--color-line-strong);
+}
+input[type='range']::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  background: var(--color-cyan);
+  border: 0;
+  border-radius: 0;
+}
+
+input[type='number']::-webkit-inner-spin-button {
+  opacity: 0.3;
+}
+
+.hatch {
+  background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.04) 0 1px, transparent 1px 6px);
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+/* lit, low-contrast-free backdrop for the 3D workspace */
+.scene-bg {
+  background:
+    radial-gradient(120% 80% at 55% 0%, #1d4467 0%, #11304b 38%, #0b2136 70%, #08182a 100%);
+}

@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { Quad, Vec3 } from '../../../contracts/geometry'
 import { toThree } from '../../../spatial/frames'
 import { projectorPose } from '../../../spatial/projector'
+import { cabinetFront } from '../../../spatial/surfaces'
 import { add3, scale3, v3 } from '../../../spatial/vec'
 import { app, useApp } from '../../../state/store'
 import { buildContentSpec, contentKey } from '../../common/content'
@@ -158,7 +159,7 @@ function ProjectedContent() {
     const face = cfg.cabinets.find((c) => c.id === surfaceId)
     if (!face) return null
     // lift 3 mm off the door along its normal
-    const n = face.wall === 'back' ? v3(0, 1, 0) : face.wall === 'left' ? v3(1, 0, 0) : v3(-1, 0, 0)
+    const n = cabinetFront(face, cfg.room.width).normal
     const pts = quad.map((p) => toThree(add3(p, scale3(n, 0.003))))
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...pts[0], ...pts[1], ...pts[2], ...pts[3]]), 3))

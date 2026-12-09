@@ -1,5 +1,7 @@
 import type { FloorCalibrationPoint, KitchenConfig } from '../contracts/kitchen'
 import { buildCameraModel, projectFloor } from '../spatial/camera'
+import { normaliseRasterMappings } from '../spatial/rasterMapping'
+import { cabinetAngle } from '../spatial/surfaces'
 
 /**
  * PLACEHOLDER GEOMETRY. These dimensions are typical of an L-shaped residential
@@ -122,9 +124,11 @@ export function normaliseConfig(raw: unknown): KitchenConfig | null {
   const def = createDefaultKitchen()
   return {
     ...cfg,
+    cabinets: cfg.cabinets.map((c) => c.angledFront ? { ...c, angledFront: cabinetAngle(c) } : c),
     appliances: cfg.appliances ?? [],
     countertops: cfg.countertops ?? [],
     surfaceWarps: cfg.surfaceWarps ?? [],
+    rasterMappings: normaliseRasterMappings(cfg.rasterMappings, new Set(cfg.cabinets.map((c) => c.id))),
     selection: { ...def.selection, ...cfg.selection },
     tracking: { ...def.tracking, ...cfg.tracking },
     environment: { ...def.environment, ...cfg.environment },

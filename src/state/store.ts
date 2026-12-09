@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import { createDefaultKitchen, normaliseConfig } from '../config/defaultKitchen'
+import { loadProjectionStyle, saveProjectionStyle, type ProjectionStyle } from '../config/projectionStyle'
 import type { EventKind, SystemEvent } from '../contracts/events'
 import type { InventoryItem } from '../contracts/inventory'
-import type { KitchenConfig } from '../contracts/kitchen'
+import type { KitchenConfig, RasterMapping } from '../contracts/kitchen'
 import type { FaultId, ProviderCommand, ProviderKind, ProviderStatus } from '../contracts/provider'
 import type { RecipeProgress } from '../contracts/recipe'
 import type { TelemetryFrame } from '../contracts/telemetry'
@@ -21,6 +22,7 @@ export const MAX_EVENTS = 800
 export const MAX_VOICE = 120
 
 const CONFIG_KEY = 'heypantry.config.v1'
+export const launchInLive = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('live') === '1'
 
 function loadConfig(): KitchenConfig {
   try {
@@ -36,6 +38,15 @@ function loadConfig(): KitchenConfig {
   return createDefaultKitchen()
 }
 
+function persistConfig(config: KitchenConfig) {
+  useApp.setState({ config })
+  try {
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+  } catch {
+    /* ignore */
+  }
+}
+
 export interface AppState {
   config: KitchenConfig
   providerKind: ProviderKind
@@ -46,6 +57,7 @@ export interface AppState {
   events: SystemEvent[]
   voice: VoiceCommand[]
   recipe: RecipeProgress | null
+  projectionStyle: ProjectionStyle
   inventory: InventoryItem[]
   inventoryVersion: number
 
@@ -81,11 +93,12 @@ export const useApp = create<AppState>()(() => ({
   providerKind: 'simulation',
   providerStatus: 'idle',
   providerDetail: '',
-  liveUrl: 'ws://localhost:8000/ws/telemetry',
+  liveUrl: launchInLive ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/telemetry` : 'ws://localhost:8000/ws/telemetry',
   frame: null,
   events: [],
   voice: [],
   recipe: null,
+  projectionStyle: loadProjectionStyle(),
   inventory: [],
   inventoryVersion: 0,
   module: 'twin',
@@ -137,13 +150,11 @@ export const app = {
   },
   /** Persists, applies locally and forwards to the provider. */
   setConfig(config: KitchenConfig) {
-    useApp.setState({ config })
-    try {
-      localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
-    } catch {
-      /* ignore */
-    }
+    persistConfig(config)
     useApp.getState().send({ type: 'config.update', config })
+  },
+  setRasterMappings(rasterMappings: RasterMapping[]) {
+    persistConfig({ ...useApp.getState().config, rasterMappings })
   },
   /** Live preview while dragging: updates what is drawn, without persisting or notifying the provider. */
   previewConfig(config: KitchenConfig) {
@@ -172,6 +183,10 @@ export const app = {
     } catch {
       /* ignore */
     }
+  },
+  setProjectionStyle(style: ProjectionStyle) {
+    useApp.setState({ projectionStyle: style })
+    saveProjectionStyle(style)
   },
   resetConfig() {
     app.setConfig(createDefaultKitchen())

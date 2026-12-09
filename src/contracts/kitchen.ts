@@ -1,6 +1,6 @@
-import type { Pixel, Vec2, Vec3 } from './geometry'
+import type { Pixel, Quad, Vec2, Vec3 } from './geometry'
 
-/** Which wall a run of cabinets is attached to. Determines the face normal. */
+/** Which wall a run of cabinets is attached to. */
 export type WallId = 'back' | 'left' | 'right'
 
 export type CabinetKind = 'base' | 'upper' | 'tall'
@@ -46,6 +46,15 @@ export interface CabinetSpec {
   width: number
   /** Distance the cabinet protrudes from the wall. */
   depth: number
+  /** A diagonal door replacing one outside corner of the cabinet footprint. */
+  angledFront?: {
+    /** Start or end along the mounting wall, in increasing kitchen coordinates. */
+    side: 'start' | 'end'
+    /** Length cut along the outer front edge, in metres. */
+    runM: number
+    /** Length cut back from the outer front along the side panel, in metres. */
+    riseM: number
+  }
   /** Bottom edge height above the floor. */
   elevation: number
   height: number
@@ -247,10 +256,19 @@ export interface KitchenConfig {
   projector: ProjectorSpec
   floorCalibration: FloorCalibrationPoint[]
   surfaceWarps: SurfaceWarp[]
+  /** Measured corners for a fixed projector, independent of the modelled door warp. */
+  rasterMappings?: RasterMapping[]
   selection: SelectionParams
   tracking: TrackingParams
   /** Fraction of the door face reserved as margin on each side. */
   surfaceMargin: number
   environment: EnvironmentSpec
   occupant: OccupantSpec
+}
+
+export interface RasterMapping {
+  surfaceId: string
+  resolution: ProjectorSpec['resolution']
+  /** Projector raster coordinates ordered top-left, top-right, bottom-right, bottom-left. */
+  corners: Quad<Pixel>
 }

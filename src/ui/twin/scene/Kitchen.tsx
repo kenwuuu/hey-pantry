@@ -3,12 +3,12 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { CabinetSpec } from '../../../contracts/kitchen'
-import { applianceBox, cabinetBox, countertopBox, doorOf, surfaceFace } from '../../../spatial/surfaces'
-import { v3 } from '../../../spatial/vec'
+import { applianceBox, cabinetAngle, cabinetBox, cabinetFront, countertopBox, doorOf, surfaceFace } from '../../../spatial/surfaces'
+import { add3, scale3, v3 } from '../../../spatial/vec'
 import { app, useApp } from '../../../state/store'
 import { stockStatus } from '../../../inventory/status'
 import { C } from '../../common/theme'
-import { Label, Polyline, boxTransform } from './util'
+import { CabinetGeometry, Label, Polyline, boxTransform } from './util'
 import { useFrame } from '@react-three/fiber'
 
 export function Room() {
@@ -160,6 +160,7 @@ function Cabinet({ c }: { c: CabinetSpec }) {
   })
   const nFlagged = Number(counts.split('/')[1])
   const t = boxTransform(cabinetBox(c, cfg))
+  const angled = !!cabinetAngle(c)
   const face = c.projectable ? surfaceFace(c, cfg) : null
   const isActive = activeId === c.id
   const isCandidate = candidateId === c.id
@@ -182,8 +183,8 @@ function Cabinet({ c }: { c: CabinetSpec }) {
 
   return (
     <group>
-      <mesh position={t.position} onClick={onClick} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
-        <boxGeometry args={t.size} />
+      <mesh position={angled ? [0, 0, 0] : t.position} onClick={onClick} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
+        <CabinetGeometry cabinet={c} roomWidth={cfg.room.width} box={t} angled={angled} />
         <meshStandardMaterial ref={matRef} color={c.projectable ? '#23415f' : '#1c344d'} roughness={0.7} />
         <Edges color={edge} />
       </mesh>
@@ -204,18 +205,15 @@ function Cabinet({ c }: { c: CabinetSpec }) {
 function DoorDetail({ c }: { c: CabinetSpec }) {
   const cfg = useApp((s) => s.config)
   const d = doorOf(c)
-  const b = cabinetBox(c, cfg)
-  const out = 0.004
-  // point on the front face at `a` metres along the wall from the cabinet start, height z
-  const at = (a: number, z: number) => {
-    const w = c.offset + a
-    if (c.wall === 'back') return v3(w, b.max.y + out, z)
-    if (c.wall === 'left') return v3(b.max.x + out, w, z)
-    return v3(b.min.x - out, w, z)
+  const front = cabinetFront(c, cfg.room.width)
+  const origin = add3(front.a, scale3(front.normal, 0.004))
+  // Point at `u` metres from the viewer's left edge of the door.
+  const at = (u: number, z: number) => {
+    return { ...add3(origin, scale3(front.uAxis, u)), z }
   }
   const z0 = c.elevation
   const z1 = c.elevation + c.height
-  const doorW = c.width / d.count
+  const doorW = front.width / d.count
   const lines: ReturnType<typeof v3>[][] = []
   if (d.count === 2) lines.push([at(doorW, z0), at(doorW, z1)])
   if (d.style === 'shaker') {
@@ -236,14 +234,11 @@ function DoorDetail({ c }: { c: CabinetSpec }) {
   const inset = 0.04
   if (d.handle === 'bottom' || d.handle === 'top') {
     const z = d.handle === 'bottom' ? z0 + inset : z1 - inset
-    const centres = d.count === 2 ? [doorW - 0.1, doorW + 0.1] : [c.width / 2]
+    const centres = d.count === 2 ? [doorW - 0.1, doorW + 0.1] : [front.width / 2]
     for (const m of centres) pulls.push([at(m - bar / 2, z), at(m + bar / 2, z)])
   } else if (d.handle === 'left' || d.handle === 'right') {
     const zc = c.kind === 'upper' ? z0 + 0.12 : c.kind === 'base' ? z1 - 0.12 : (z0 + z1) / 2
-    // "left"/"right" as seen facing the door; facing the left wall, +along is to the viewer's left
-    const viewerRightIsPlus = c.wall !== 'left'
-    const atRight = (d.handle === 'right') === viewerRightIsPlus
-    const a = atRight ? c.width - inset : inset
+    const a = d.handle === 'right' ? front.width - inset : inset
     pulls.push([at(a, zc - bar / 2), at(a, zc + bar / 2)])
   }
   if (!lines.length && !pulls.length) return null

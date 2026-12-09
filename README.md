@@ -35,6 +35,7 @@ npm run build
     - **Room**: width, depth and ceiling.
     - **Cabinets**:
       - placement and size;
+      - angled fronts for corner cabinets, defined by the two distances from the square corner to the diagonal door;
       - doors: count, slab/shaker/glass/open, gap, handle edge and keep-out;
       - finish colour and reflectance, gloss;
       - which doors get content, and an eye-level band.
@@ -68,6 +69,96 @@ npm run build
   with a non-spatial artefact (camera image, raster, tables) open a stage below the 3D view.
 - **Provenance tags** on every value: `SIM` simulator truth · `MEAS` measured ·
   `EST` model estimate · `DER` derived · `CFG` configured.
+- **Recipe style** in *04 Projection* controls instruction font and size, accent color,
+  ingredient rows, and the timer cue. The preview uses the active door's proportions
+  when available. The settings also apply to the pre-warped raster and the 3D door,
+  and are saved in the browser.
+
+## Camera testing at home
+
+1. Run the local dashboard and the [Python backend with camera capture](docs/backend-integration.md#run-the-backend-locally).
+2. Enter your actual kitchen, camera, and projector measurements in *08 Kitchen*.
+3. Switch to **Live hardware**. In *09 Calibrate → Floor map*, enter at least four
+   measured floor points and match them to their positions in the live camera image.
+   Export the config and use that file when restarting the backend.
+4. Walk through the calibrated area. Check the track in *02 Vision*, the selected door
+   in *03 Proximity*, and the pre-warped raster in *04 Projection*.
+
+The live camera drives cabinet selection. A fixed projector connected as a second
+display can show the recipe using the manual mapping below. Automatic aiming requires
+a mount driver and position feedback.
+
+## Launch the workbench locally
+
+Install Python 3.11+ and Node.js 22.12+ with npm. From the checkout, run:
+
+```bash
+python3 run.py
+```
+
+The launcher installs the dependencies on the first run, builds the dashboard,
+and serves it and the backend together. Open **http://127.0.0.1:8765/?live=1**.
+Press Ctrl+C in the terminal to stop both. On Windows, use `py run.py`.
+For a real camera and an exported floor map, run:
+
+```bash
+python3 run.py --camera 0 --config ./kitchen-config.json
+```
+
+Use `--port` to choose a different local port. The recipe and current step are
+saved in the same SQLite file as inventory (`backend/inventory.sqlite3` by default).
+
+After a restart, return to the same dashboard address and choose **Open projector
+window** in **04 Projection**. Your saved cabinet, corners, and playback mode will
+be ready. Move the window to the projector display and enter fullscreen again.
+If the dashboard address changes, import your kitchen config from the old address
+to bring across the saved corner mappings.
+
+## Calibrate a fixed projector
+
+1. Extend your desktop onto the projector. Set the projector's native resolution in
+   *08 Kitchen → Projector* and use the same display resolution on the computer.
+2. In *04 Projection → Projector output*, open the projector window, move it onto the
+   projector display, then choose **Enter fullscreen** in that window.
+3. Pick a cabinet and choose **Edit corners**. Drag the grid into position, then
+   fit each corner using the projector window or the dashboard raster. Edits save on
+   release. Repeat for each cabinet you can reach from this projector position.
+4. Choose **Project recipe**. Select a fixed cabinet or enable **Follow cabinet
+   selection during playback**. The output stays black for a cabinet without saved
+   corners. **Blackout** clears the image while leaving the projector window open.
+5. Use **Previous**, **Repeat**, and **Next** in the **Recipe** panel, or pick an
+   instruction from the list. In LIVE mode, all connected dashboards and their
+   projector windows follow the backend's current step.
+
+The kitchen config saves manual corners per cabinet and raster resolution. Export
+it in *09 Calibrate → File* to keep a copy of the layout for that projector placement.
+If the projector moves, calibrate each destination again.
+
+## Cook from your own recipe
+
+In **04 Projection → Recipe**, choose **New recipe**, **Edit recipe**, or
+**Import JSON**. Save the draft to load it into the projector. A new or imported
+recipe starts on its first step. Editing the active recipe keeps the current
+step where possible. The LIVE server stores one active recipe and its progress.
+Simulation keeps changes for the current simulation session.
+
+Recipe JSON needs a `title` and an ordered `steps` array. Each step needs an
+`instruction` and may include `ingredients` and `durationS`:
+
+```json
+{
+  "title": "Tea",
+  "steps": [
+    {"instruction": "Bring the water to a boil."},
+    {"instruction": "Steep the tea for three minutes.", "ingredients": [{"name": "Tea", "amount": "1 bag"}], "durationS": 180}
+  ]
+}
+```
+
+**Read aloud** speaks the current instruction. **Speak on step change** enables
+automatic reading for that browser tab, and **Repeat** reads the instruction
+again. Speech uses the browser's available voices and plays through the device
+running the dashboard.
 
 ## Architecture
 

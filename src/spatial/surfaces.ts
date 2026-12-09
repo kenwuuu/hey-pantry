@@ -1,6 +1,7 @@
 import type { Box3, Quad, Vec2, Vec3 } from '../contracts/geometry'
 import type { ApplianceSpec, CabinetSpec, CountertopSpec, DoorSpec, KitchenConfig, WallId } from '../contracts/kitchen'
-import { add3, cross3, scale3, v2, v3 } from './vec'
+import { footprintEdges, type FootprintEdge } from './footprint'
+import { add3, cross3, dist2, dot2, lerp3, norm3, scale3, sub3, v2, v3 } from './vec'
 
 type Mounted = Pick<CabinetSpec, 'wall' | 'offset' | 'width' | 'depth' | 'elevation' | 'height'>
 
@@ -35,10 +36,63 @@ export const applianceBox = (a: ApplianceSpec, cfg: KitchenConfig) => mountedBox
 export const countertopBox = (c: CountertopSpec, cfg: KitchenConfig) =>
   mountedBox({ ...c, elevation: c.height - c.thickness, height: c.thickness }, cfg.room.width)
 
+type FrontProfile = Pick<CabinetSpec, 'width' | 'depth' | 'angledFront'>
+
+export function cabinetAngle(c: FrontProfile): CabinetSpec['angledFront'] {
+  const a = c.angledFront
+  if (!a || (a.side !== 'start' && a.side !== 'end') || !Number.isFinite(a.runM) || !Number.isFinite(a.riseM)) return undefined
+  const runM = Math.min(a.runM, c.width)
+  const riseM = Math.min(a.riseM, c.depth)
+  return runM > 0 && riseM > 0 ? { side: a.side, runM, riseM } : undefined
+}
+
+/** The two door edges, along-wall distance and depth relative to the cabinet. */
+function frontEdges(c: FrontProfile, a = cabinetAngle(c)): [Vec2, Vec2] {
+  if (!a) return [v2(0, c.depth), v2(c.width, c.depth)]
+  return a.side === 'start'
+    ? [v2(0, c.depth - a.riseM), v2(a.runM, c.depth)]
+    : [v2(c.width - a.runM, c.depth), v2(c.width, c.depth - a.riseM)]
+}
+
+function cabinetPoint(c: CabinetSpec, roomWidth: number, p: Vec2): Vec2 {
+  const along = c.offset + p.x
+  if (c.wall === 'back') return v2(along, p.y)
+  if (c.wall === 'left') return v2(p.y, along)
+  return v2(roomWidth - p.y, along)
+}
+
+export function cabinetFootprint(c: CabinetSpec, roomWidth: number): Vec2[] {
+  const a = cabinetAngle(c)
+  const [start, end] = frontEdges(c, a)
+  const local = [v2(0, 0), v2(c.width, 0)]
+  if (a?.side === 'start') local.push(v2(c.width, c.depth))
+  local.push(end, start)
+  if (a?.side === 'end') local.push(v2(0, c.depth))
+  const points = local.filter((p, i) => dist2(p, local[(i + 1) % local.length]) > 1e-9)
+    .map((p) => cabinetPoint(c, roomWidth, p))
+  return c.wall === 'left' ? points.reverse() : points
+}
+
+export function cabinetFrontWidth(c: FrontProfile): number {
+  const [start, end] = frontEdges(c)
+  return dist2(start, end)
+}
+
+/** Geometry in the viewer's left-to-right order, independent of mounting wall. */
+export function cabinetFront(c: CabinetSpec, roomWidth: number) {
+  const [start, end] = frontEdges(c).map((p) => cabinetPoint(c, roomWidth, p))
+  const [left, right] = c.wall === 'left' ? [end, start] : [start, end]
+  const a = v3(left.x, left.y, c.elevation)
+  const b = v3(right.x, right.y, c.elevation)
+  const uAxis = norm3(sub3(b, a))
+  const normal = cross3(v3(0, 0, 1), uAxis)
+  return { a, b, uAxis, normal, width: dist2(left, right) }
+}
+
 /** Door details with defaults: one flat matte door, no handles in the way. */
-export function doorOf(c: Pick<CabinetSpec, 'door' | 'width'>): DoorSpec {
+export function doorOf(c: FrontProfile & Pick<CabinetSpec, 'door'>): DoorSpec {
   return {
-    count: c.width > 0.62 ? 2 : 1,
+    count: cabinetFrontWidth(c) > 0.62 ? 2 : 1,
     style: 'slab',
     railM: 0.065,
     gapM: 0.003,
@@ -68,10 +122,11 @@ export function contentInsets(c: CabinetSpec, margin: number): { l: number; r: n
   const h = bandTop - bandBottom
   const doorBottom = c.elevation
   const doorTop = c.elevation + c.height
+  const width = cabinetFrontWidth(c)
   // an edge feature only matters if it reaches into the band
   const reachB = (depth: number) => Math.max(0, doorBottom + depth - bandBottom)
   const reachT = (depth: number) => Math.max(0, bandTop - (doorTop - depth))
-  const ins = { l: margin * c.width, r: margin * c.width, b: margin * h, t: margin * h }
+  const ins = { l: margin * width, r: margin * width, b: margin * h, t: margin * h }
   if (d.style === 'shaker') {
     ins.l = Math.max(ins.l, d.railM)
     ins.r = Math.max(ins.r, d.railM)
@@ -83,7 +138,7 @@ export function contentInsets(c: CabinetSpec, margin: number): { l: number; r: n
   if (d.handle === 'bottom') ins.b = Math.max(ins.b, reachB(d.handleClearM))
   if (d.handle === 'top') ins.t = Math.max(ins.t, reachT(d.handleClearM))
   // never collapse the content area entirely
-  const maxU = c.width * 0.45
+  const maxU = width * 0.45
   const maxV = h * 0.45
   return { l: Math.min(ins.l, maxU), r: Math.min(ins.r, maxU), b: Math.min(ins.b, maxV), t: Math.min(ins.t, maxV) }
 }
@@ -112,29 +167,15 @@ export interface SurfaceFace {
 }
 
 export function surfaceFace(c: CabinetSpec, cfg: KitchenConfig): SurfaceFace {
-  const box = cabinetBox(c, cfg)
-  const normal = wallNormal(c.wall)
+  const { a, b, normal, uAxis, width } = cabinetFront(c, cfg.room.width)
   const up = v3(0, 0, 1)
-  // right = cross(up, forward) in the left-handed kitchen frame; forward = -normal
-  const uAxis = cross3(up, scale3(normal, -1))
   const bandBottom = c.projectionBand?.bottom ?? c.elevation
   const bandTop = c.projectionBand?.top ?? c.elevation + c.height
   const faceHeight = bandTop - bandBottom
   const zMid = (bandBottom + bandTop) / 2
-  let center: Vec3
-  switch (c.wall) {
-    case 'back':
-      center = v3(c.offset + c.width / 2, box.max.y, zMid)
-      break
-    case 'left':
-      center = v3(box.max.x, c.offset + c.width / 2, zMid)
-      break
-    case 'right':
-      center = v3(box.min.x, c.offset + c.width / 2, zMid)
-      break
-  }
+  const center = { ...lerp3(a, b, 0.5), z: zMid }
   const ins = contentInsets(c, cfg.surfaceMargin)
-  const cw = c.width - ins.l - ins.r
+  const cw = width - ins.l - ins.r
   const ch = faceHeight - ins.b - ins.t
   const ou = (ins.l - ins.r) / 2
   const ov = (ins.b - ins.t) / 2
@@ -152,8 +193,6 @@ export function surfaceFace(c: CabinetSpec, cfg: KitchenConfig): SurfaceFace {
     const dv = warp?.[k]?.y ?? 0
     return add3(center, add3(scale3(uAxis, ou + (su * cw) / 2 + du), scale3(up, ov + (sv * ch) / 2 + dv)))
   }
-  const a = add3(center, scale3(uAxis, -c.width / 2))
-  const b = add3(center, scale3(uAxis, c.width / 2))
   return {
     id: c.id,
     label: c.label,
@@ -161,7 +200,7 @@ export function surfaceFace(c: CabinetSpec, cfg: KitchenConfig): SurfaceFace {
     normal,
     uAxis,
     vAxis: up,
-    width: c.width,
+    width,
     height: faceHeight,
     content: [corner(-1, 1), corner(1, 1), corner(1, -1), corner(-1, -1)],
     contentWidth: cw,
@@ -176,14 +215,29 @@ export function projectableSurfaces(cfg: KitchenConfig): SurfaceFace[] {
   return cfg.cabinets.filter(canProject).map((c) => surfaceFace(c, cfg))
 }
 
-/** Floor footprints of everything that stands on the floor, as 2D rectangles. */
-export function floorObstacles(cfg: KitchenConfig): { min: Vec2; max: Vec2 }[] {
-  const boxes: Box3[] = [
-    ...cfg.cabinets.filter((c) => c.elevation < 0.3).map((c) => cabinetBox(c, cfg)),
+interface FloorObstacle {
+  min: Vec2
+  max: Vec2
+  edges?: FootprintEdge[]
+}
+
+const floorBounds = (b: Box3): FloorObstacle => ({ min: v2(b.min.x, b.min.y), max: v2(b.max.x, b.max.y) })
+
+export function floorObstacles(cfg: KitchenConfig): FloorObstacle[] {
+  const fixtures = [
     ...cfg.appliances.filter((a) => a.elevation < 0.3).map((a) => applianceBox(a, cfg)),
     ...cfg.countertops.map((c) => countertopBox(c, cfg)),
   ]
-  return boxes.map((b) => ({ min: v2(b.min.x, b.min.y), max: v2(b.max.x, b.max.y) }))
+  const cabinets = cfg.cabinets.filter((c) => c.elevation < 0.3).map((c) => ({
+    ...floorBounds(cabinetBox(c, cfg)),
+    edges: cabinetAngle(c) ? footprintEdges(cabinetFootprint(c, cfg.room.width)) : undefined,
+  }))
+  return [...cabinets, ...fixtures.map(floorBounds)]
+}
+
+export function floorObstacleContains(o: FloorObstacle, p: Vec2, clearance = 0): boolean {
+  if (p.x <= o.min.x - clearance || p.x >= o.max.x + clearance || p.y <= o.min.y - clearance || p.y >= o.max.y + clearance) return false
+  return o.edges?.every(({ normal, limit }) => dot2(p, normal) < limit + clearance - 1e-9) ?? true
 }
 
 /**
@@ -193,26 +247,32 @@ export function floorObstacles(cfg: KitchenConfig): { min: Vec2; max: Vec2 }[] {
 export function constrainToWalkable(p: Vec2, cfg: KitchenConfig, clearance = 0.22): Vec2 {
   let x = Math.min(cfg.room.width - clearance, Math.max(clearance, p.x))
   let y = Math.min(cfg.room.depth - clearance, Math.max(clearance, p.y))
+  const obstacles = floorObstacles(cfg)
+  const inRoom = (c: { nx: number; ny: number }) =>
+    c.nx >= clearance && c.nx <= cfg.room.width - clearance && c.ny >= clearance && c.ny <= cfg.room.depth - clearance
   for (let pass = 0; pass < 2; pass++) {
-    for (const o of floorObstacles(cfg)) {
+    for (const o of obstacles) {
+      if (!floorObstacleContains(o, v2(x, y), clearance)) continue
       const x0 = o.min.x - clearance
       const x1 = o.max.x + clearance
       const y0 = o.min.y - clearance
       const y1 = o.max.y + clearance
-      if (x > x0 && x < x1 && y > y0 && y < y1) {
-        // exit through the nearest edge that is still inside the room
-        const options = [
+      // Exit through the nearest edge of the clearance boundary inside the room.
+      const options = o.edges
+        ? o.edges.map(({ normal, limit }) => {
+          const d = limit + clearance - dot2(v2(x, y), normal)
+          return { d, nx: x + d * normal.x, ny: y + d * normal.y }
+        })
+        : [
           { d: x - x0, nx: x0, ny: y },
           { d: x1 - x, nx: x1, ny: y },
           { d: y - y0, nx: x, ny: y0 },
           { d: y1 - y, nx: x, ny: y1 },
         ]
-          .filter((c) => c.nx >= clearance && c.nx <= cfg.room.width - clearance && c.ny >= clearance && c.ny <= cfg.room.depth - clearance)
-          .sort((a, b) => a.d - b.d)
-        if (options[0]) {
-          x = options[0].nx
-          y = options[0].ny
-        }
+      const nearest = options.filter(inRoom).sort((a, b) => a.d - b.d)[0]
+      if (nearest) {
+        x = nearest.nx
+        y = nearest.ny
       }
     }
   }

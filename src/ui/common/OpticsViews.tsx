@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Mat3, Vec2 } from '../../contracts/geometry'
 import type { SurfaceWarp } from '../../contracts/kitchen'
+import type { TestPattern } from '../../contracts/telemetry'
 import { applyHomography, invert3 } from '../../spatial/homography'
 import { doorOf, surfaceFace } from '../../spatial/surfaces'
 import { dot3, sub3, v2 } from '../../spatial/vec'
@@ -63,25 +64,25 @@ export function drawHomographyWarp(ctx: CanvasRenderingContext2D, img: HTMLCanva
 }
 
 /** Renders the current content into an offscreen canvas, re-rendering only when it changes. */
-export function useContentCanvas(surfaceId: string | null, width = 640) {
-  const key = useApp((s) => contentKey(buildContentSpec(s, surfaceId)))
+export function useContentCanvas(surfaceId: string | null, width = 640, recipePreview = false, pattern?: TestPattern) {
+  const key = useApp((s) => contentKey(buildContentSpec(s, surfaceId, recipePreview, pattern)))
   const canvas = useMemo(() => document.createElement('canvas'), [])
   const [version, setVersion] = useState(0)
   useEffect(() => {
-    const spec = buildContentSpec(app.get(), surfaceId)
+    const spec = buildContentSpec(app.get(), surfaceId, recipePreview, pattern)
     if (!spec) return
     canvas.width = width
     canvas.height = Math.round((width * spec.heightM) / spec.widthM)
     const ctx = canvas.getContext('2d')
     if (ctx) drawProjectionContent(ctx, canvas.width, canvas.height, spec)
     setVersion((v) => v + 1)
-  }, [key, surfaceId, canvas, width])
+  }, [key, surfaceId, canvas, width, recipePreview, pattern])
   return { canvas, version, ready: key !== 'none' }
 }
 
 /** Rectified content as the operator reads it on the door. */
-export function ContentPreview({ surfaceId, className = '' }: { surfaceId: string | null; className?: string }) {
-  const { canvas, version, ready } = useContentCanvas(surfaceId)
+export function ContentPreview({ surfaceId, className = '', recipePreview = false }: { surfaceId: string | null; className?: string; recipePreview?: boolean }) {
+  const { canvas, version, ready } = useContentCanvas(surfaceId, 640, recipePreview)
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const out = ref.current
@@ -91,7 +92,7 @@ export function ContentPreview({ surfaceId, className = '' }: { surfaceId: strin
     out.getContext('2d')?.drawImage(canvas, 0, 0)
   }, [canvas, version, ready])
   if (!ready) return <div className={`flex items-center justify-center bg-black font-mono text-[11px] text-fg-mute ${className}`}>no active surface</div>
-  return <canvas ref={ref} className={`block w-full bg-black ${className}`} />
+  return <canvas ref={ref} role="img" aria-label={recipePreview ? 'Recipe style preview' : 'Rendered projection content'} className={`block w-full bg-black ${className}`} />
 }
 
 /**

@@ -168,7 +168,7 @@ function ProjectorTab() {
             </Btn>
           ))}
         </div>
-        <div className="mb-2 font-mono text-[10.5px] text-fg-mute">Selecting a surface pins the projector to it for testing. Release in 04 Projection or below.</div>
+        <div className="mb-2 font-mono text-[10.5px] text-fg-mute">In Simulation, selecting a surface pins it for testing. Release in 04 Projection or below.</div>
         <Seg size="xs" value={pattern} options={PATTERNS} onChange={(v) => send({ type: 'projection.testPattern', pattern: v })} />
         <div className="mt-2 flex gap-1">
           <Btn
@@ -190,7 +190,7 @@ function ProjectorTab() {
             Reset warp
           </Btn>
         </div>
-        <div className="mt-2 font-mono text-[10.5px] leading-snug text-fg-mute">Project the 5 cm grid, then drag the amber corners in the door view until the projected grid meets the door edges.</div>
+        <div className="mt-2 font-mono text-[10.5px] leading-snug text-fg-mute">Preview the 5 cm grid and drag the amber corners in the door view to adjust the mapped area.</div>
       </Section>
     </>
   )

@@ -1,4 +1,4 @@
-import type { Mat3, Pixel, Vec2 } from '../contracts/geometry'
+import type { Mat3, Pixel, Quad, Vec2 } from '../contracts/geometry'
 
 /**
  * Planar homography estimation (normalised DLT) and application.
@@ -92,6 +92,13 @@ export function applyHomography(H: Mat3, p: P): P | null {
   const w = H[6] * p.x + H[7] * p.y + H[8]
   if (Math.abs(w) < 1e-12) return null
   return { x: (H[0] * p.x + H[1] * p.y + H[2]) / w, y: (H[3] * p.x + H[4] * p.y + H[5]) / w }
+}
+
+export function rasterQuadHomography(corners: Quad<Pixel>): Mat3 | null {
+  return estimateHomography(
+    [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
+    corners.map(({ u, v }) => ({ x: u, y: v })),
+  )
 }
 
 export const pixelToFloor = (H: Mat3, px: Pixel): Vec2 | null => applyHomography(H, { x: px.u, y: px.v })

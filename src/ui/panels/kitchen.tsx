@@ -14,7 +14,7 @@ import type {
 import { buildCameraModel } from '../../spatial/camera'
 import { wallLength } from '../../spatial/layout'
 import { cameraCoverage, checkSpec, surfaceOptics, type IssueArea, type SpecIssue } from '../../spatial/specCheck'
-import { canProject, doorOf, surfaceFace } from '../../spatial/surfaces'
+import { cabinetAngle, cabinetFrontWidth, canProject, doorOf, surfaceFace } from '../../spatial/surfaces'
 import { deg } from '../../spatial/vec'
 import { app, useApp } from '../../state/store'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
@@ -370,7 +370,12 @@ function CabinetsTab() {
     app.set({ focusCabinetId: id || null })
   }
   const c = cfg.cabinets.find((x) => x.id === sel)
-  const patch = (p: Partial<CabinetSpec>) => set({ ...cfg, cabinets: cfg.cabinets.map((x) => (x.id === sel ? { ...x, ...p } : x)) })
+  const patch = (p: Partial<CabinetSpec>) => {
+    if (!c) return
+    const next = { ...c, ...p }
+    if (next.angledFront) next.angledFront = cabinetAngle(next)
+    set({ ...cfg, cabinets: cfg.cabinets.map((x) => x.id === sel ? next : x) })
+  }
   const add = (kind: CabinetKind) => {
     const prefix = kind === 'upper' ? 'U' : kind === 'base' ? 'B' : 'T'
     const id = nextId(prefix, cfg.cabinets.map((x) => x.id))
@@ -392,7 +397,12 @@ function CabinetsTab() {
   }
   const del = () => {
     if (!c) return
-    set({ ...cfg, cabinets: cfg.cabinets.filter((x) => x.id !== sel), surfaceWarps: cfg.surfaceWarps.filter((w) => w.surfaceId !== sel) })
+    set({
+      ...cfg,
+      cabinets: cfg.cabinets.filter((x) => x.id !== sel),
+      surfaceWarps: cfg.surfaceWarps.filter((w) => w.surfaceId !== sel),
+      rasterMappings: cfg.rasterMappings?.filter((mapping) => mapping.surfaceId !== sel),
+    })
     choose(cfg.cabinets.find((x) => x.id !== sel)?.id ?? '')
   }
   const byWall = (w: WallId) => cfg.cabinets.filter((x) => x.wall === w).sort((a, b) => a.offset - b.offset || b.elevation - a.elevation)
@@ -443,13 +453,40 @@ function CabinetsTab() {
               onChange={(v) => patch({ offset: v })}
             />
             <LenRow L={L} label="Width" hint="Outside width of the box, side panel to side panel." value={c.width} min={0.1} max={3} onChange={(v) => patch({ width: v })} />
-            <LenRow L={L} label="Depth (incl. doors)" hint="From the wall to the front of the doors." value={c.depth} min={0.05} max={1.2} onChange={(v) => patch({ depth: v })} />
+            <LenRow L={L} label="Depth (incl. doors)" hint="From the mounting wall to the cabinet’s furthest front edge." value={c.depth} min={0.05} max={1.2} onChange={(v) => patch({ depth: v })} />
+            <CabinetFrontFields c={c} patch={patch} />
             <LenRow L={L} label="Bottom height" hint="Floor to the underside of the cabinet (for base cabinets: the toe-kick height)." value={c.elevation} max={cfg.room.height} onChange={(v) => patch({ elevation: v })} />
             <LenRow L={L} label="Height" hint="Bottom of the box to the top, excluding crown moulding." value={c.height} min={0.1} max={cfg.room.height} onChange={(v) => patch({ height: v })} />
             <Readout label="top at" value={L.fmt(c.elevation + c.height)} p="DER" />
           </Section>
           <DoorSection c={c} patch={patch} />
           <ProjectionSection c={c} patch={patch} />
+        </>
+      )}
+    </>
+  )
+}
+
+function CabinetFrontFields({ c, patch }: { c: CabinetSpec; patch: (p: Partial<CabinetSpec>) => void }) {
+  const L = useLen()
+  const angle = cabinetAngle(c)
+  // Side labels are read while looking at the cabinet from the room.
+  const left = c.wall === 'left' ? 'end' : 'start'
+  const right = c.wall === 'left' ? 'start' : 'end'
+  return (
+    <>
+      <SegRow label="Front shape" value={angle ? 'angled' : 'straight'} options={[{ value: 'straight', label: 'Straight' }, { value: 'angled', label: 'Angled' }]}
+        onChange={(shape) => patch({ angledFront: shape === 'angled' ? { side: left, runM: c.width / 2, riseM: c.depth / 2 } : undefined })} />
+      {angle && (
+        <>
+          <SegRow label="Angled side" value={angle.side} options={[{ value: left, label: 'Left' }, { value: right, label: 'Right' }]}
+            hint="Choose the side cut back when you face the cabinet from the room."
+            onChange={(side) => patch({ angledFront: { ...angle, side } })} />
+          <LenRow L={L} label="Cut along front" hint="Measure from the original square corner along the front edge to the first edge of the diagonal door. Use the full width if the door spans the entire front."
+            value={angle.runM} min={0.01} max={c.width} onChange={(runM) => patch({ angledFront: { ...angle, runM } })} />
+          <LenRow L={L} label="Cut along side" hint="Measure from the original square corner along the side panel toward the wall to the other edge of the diagonal door."
+            value={angle.riseM} min={0.01} max={c.depth} onChange={(riseM) => patch({ angledFront: { ...angle, riseM } })} />
+          <Readout label="diagonal door width" value={L.fmt(cabinetFrontWidth(c))} p="DER" />
         </>
       )}
     </>
@@ -465,7 +502,7 @@ function DoorSection({ c, patch }: { c: CabinetSpec; patch: (p: Partial<CabinetS
     const projectable = p.style === 'glass' || p.style === 'open' ? false : c.projectable
     patch({ door, projectable })
   }
-  const doorW = c.width / d.count - d.gapM * (d.count === 2 ? 1.5 : 1)
+  const doorW = cabinetFrontWidth(c) / d.count - d.gapM * (d.count === 2 ? 1.5 : 1)
   return (
     <Section title={`${c.label} · doors`} aside={<Prov p="CFG" />}>
       <SegRow label="Doors across" value={d.count} onChange={(v: 1 | 2) => setDoor({ count: v })} options={[{ value: 1, label: '1' }, { value: 2, label: '2' }]} />

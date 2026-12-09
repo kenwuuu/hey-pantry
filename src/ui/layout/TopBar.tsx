@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DEMO_RECIPE } from '../../config/recipe'
+import { recipeDefinition } from '../../config/recipe'
 import { PROVENANCE_INFO, type Provenance } from '../../contracts/provenance'
 import { startProvider } from '../../state/runtime'
 import { app, useApp } from '../../state/store'
@@ -14,6 +14,7 @@ export function TopBar() {
   const timeScale = useApp((s) => s.timeScale)
   const liveUrl = useApp((s) => s.liveUrl)
   const recipe = useApp((s) => s.recipe)
+  const definition = recipeDefinition(recipe)
   const [url, setUrl] = useState(liveUrl)
 
   const setScale = (scale: number) => {
@@ -80,8 +81,8 @@ export function TopBar() {
         <>
           <div className="h-5 w-px bg-line" />
           <div className="truncate text-[12.5px] text-fg-dim">
-            {DEMO_RECIPE.title} · step <span className="font-mono text-teal">{recipe.stepIndex + 1}</span>
-            <span className="font-mono text-fg-mute">/{DEMO_RECIPE.steps.length}</span>
+            {definition.title} · step <span className="font-mono text-teal">{recipe.stepIndex + 1}</span>
+            <span className="font-mono text-fg-mute">/{definition.steps.length}</span>
           </div>
         </>
       )}

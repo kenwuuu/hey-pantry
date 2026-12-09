@@ -67,6 +67,7 @@ export class HardwareProvider implements DataProvider {
       this.local('system', `Connected to ${this.url}`)
     }
     ws.onmessage = (ev) => {
+      if (this.stopped || this.ws !== ws) return
       let msg: ServerMessage
       try {
         msg = JSON.parse(String(ev.data)) as ServerMessage

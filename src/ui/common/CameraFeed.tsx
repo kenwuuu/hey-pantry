@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Mat3, Pixel, Vec3 } from '../../contracts/geometry'
+import type { Mat3, Pixel, Vec2, Vec3 } from '../../contracts/geometry'
 import type { KitchenConfig } from '../../contracts/kitchen'
 import { buildCameraModel, projectPoint, type CameraModel } from '../../spatial/camera'
 import { estimateHomography, floorToPixel, invert3 } from '../../spatial/homography'
-import { applianceBox, cabinetBox, countertopBox } from '../../spatial/surfaces'
+import { applianceBox, cabinetFootprint, countertopBox } from '../../spatial/surfaces'
 import { v3 } from '../../spatial/vec'
 import { httpBaseFromWs } from '../../state/runtime'
 import { app, useApp } from '../../state/store'
@@ -172,12 +172,18 @@ function seg(ctx: CanvasRenderingContext2D, cam: CameraModel, a: Vec3, b: Vec3) 
 }
 
 function boxEdges(ctx: CanvasRenderingContext2D, cam: CameraModel, min: Vec3, max: Vec3) {
-  const c = [
-    v3(min.x, min.y, min.z), v3(max.x, min.y, min.z), v3(max.x, max.y, min.z), v3(min.x, max.y, min.z),
-    v3(min.x, min.y, max.z), v3(max.x, min.y, max.z), v3(max.x, max.y, max.z), v3(min.x, max.y, max.z),
-  ]
-  const e = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]
-  for (const [i, j] of e) seg(ctx, cam, c[i], c[j])
+  prismEdges(ctx, cam, [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }], min.z, max.z)
+}
+
+function prismEdges(ctx: CanvasRenderingContext2D, cam: CameraModel, footprint: Vec2[], bottom: number, top: number) {
+  for (const [i, a] of footprint.entries()) {
+    const b = footprint[(i + 1) % footprint.length]
+    const lo = v3(a.x, a.y, bottom)
+    const hi = v3(a.x, a.y, top)
+    seg(ctx, cam, lo, v3(b.x, b.y, bottom))
+    seg(ctx, cam, hi, v3(b.x, b.y, top))
+    seg(ctx, cam, lo, hi)
+  }
 }
 
 function renderFeed(ctx: CanvasRenderingContext2D, d: Derived, scale: number, o: { markers: boolean; editable: boolean; grid: boolean; live: boolean }) {
@@ -208,8 +214,7 @@ function renderFeed(ctx: CanvasRenderingContext2D, d: Derived, scale: number, o:
     ctx.strokeStyle = '#3d4b57'
     ctx.beginPath()
     for (const c of cfg.cabinets) {
-      const b = cabinetBox(c, cfg)
-      boxEdges(ctx, cam, b.min, b.max)
+      prismEdges(ctx, cam, cabinetFootprint(c, cfg.room.width), c.elevation, c.elevation + c.height)
     }
     for (const a of cfg.appliances) {
       const b = applianceBox(a, cfg)

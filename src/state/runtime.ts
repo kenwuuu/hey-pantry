@@ -1,4 +1,4 @@
-import { DEMO_RECIPE } from '../config/recipe'
+import { recipeDefinition } from '../config/recipe'
 import type { DataProvider, ProviderKind } from '../contracts/provider'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import { HttpInventoryRepository, LocalInventoryRepository, type InventoryRepository } from '../inventory/repository'
@@ -49,7 +49,8 @@ export function startProvider(kind: ProviderKind) {
   inventoryRepo = kind === 'simulation' ? localRepo : new HttpInventoryRepository(httpBaseFromWs(s.liveUrl))
   provider = kind === 'simulation' ? new SimulationProvider(inventoryRepo) : new HardwareProvider(s.liveUrl)
   const p = provider
-  app.set({ providerKind: kind, frame: null, faults: [], send: (cmd) => p.send(cmd) })
+  lastTaskKey = null
+  app.set({ providerKind: kind, frame: null, recipe: null, faults: [], send: (cmd) => p.send(cmd) })
   p.start(s.config, {
     frame(frame) {
       const cfg = app.get().config
@@ -65,16 +66,16 @@ export function startProvider(kind: ProviderKind) {
   })
   reloadInventory().catch((e) => app.pushEvent({ id: `inv-${Date.now()}`, t: 0, wallMs: Date.now(), kind: 'error', level: 'error', source: 'inventory', message: `Inventory load failed: ${e instanceof Error ? e.message : e}` }))
   if (s.timeScale !== 1) p.send({ type: 'sim.timeScale', scale: s.timeScale })
-  lastTaskKey = ''
 }
 
 /** The selector's recipe hint: re-send the cabinets of the current step whenever step or inventory changes. */
-let lastTaskKey = ''
+let lastTaskKey: string | null = null
 useApp.subscribe((s, prev) => {
-  if (!provider || (s.recipe === prev.recipe && s.inventory === prev.inventory && lastTaskKey)) return
-  const ids = taskSurfaceIds(DEMO_RECIPE, s.recipe?.stepIndex ?? 0, s.inventory)
+  if (!provider || s.providerStatus !== 'running' || !s.recipe) return
+  if (s.recipe === prev.recipe && s.inventory === prev.inventory && s.providerStatus === prev.providerStatus && lastTaskKey !== null) return
+  const ids = taskSurfaceIds(recipeDefinition(s.recipe), s.recipe.stepIndex, s.inventory)
   const key = ids.join(',')
-  if (key === lastTaskKey) return
+  if (key === lastTaskKey && prev.providerStatus === 'running') return
   lastTaskKey = key
   provider.send({ type: 'selection.context', taskSurfaceIds: ids })
 })

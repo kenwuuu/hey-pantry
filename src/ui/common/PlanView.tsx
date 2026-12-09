@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Vec2 } from '../../contracts/geometry'
 import { buildCameraModel, pixelRay } from '../../spatial/camera'
-import { applianceBox, cabinetBox, constrainToWalkable, projectableSurfaces } from '../../spatial/surfaces'
+import { applianceBox, cabinetFootprint, constrainToWalkable, projectableSurfaces } from '../../spatial/surfaces'
 import { computeZoneMap } from '../../spatial/zones'
 import { useQuantisedHeading, useQuantisedHeadingConfidence } from './useHeading'
 import { useTaskSurfaceIds } from './useTask'
@@ -116,15 +116,12 @@ export function PlanView({
         )
       })}
       {cfg.cabinets.map((c) => {
-        const b = cabinetBox(c, cfg)
+        const outline = cabinetFootprint(c, W)
         const upper = c.kind === 'upper'
         return (
-          <rect
+          <polygon
             key={c.id}
-            x={b.min.x}
-            y={b.min.y}
-            width={b.max.x - b.min.x}
-            height={b.max.y - b.min.y}
+            points={outline.map((p) => `${p.x},${p.y}`).join(' ')}
             fill={upper ? 'none' : '#0f1419'}
             stroke={upper ? '#3a4652' : '#25303a'}
             strokeWidth="0.008"

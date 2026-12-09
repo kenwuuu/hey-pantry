@@ -1,8 +1,9 @@
 import type { Box3, Vec2, Vec3 } from '../contracts/geometry'
 import type { KitchenConfig } from '../contracts/kitchen'
 import type { ProximityEntry } from '../contracts/telemetry'
+import { footprintEdges, segmentHitsPrism, type FootprintEdge } from './footprint'
 import { aimImageCenter } from './projector'
-import { applianceBox, cabinetBox, countertopBox, type SurfaceFace } from './surfaces'
+import { applianceBox, cabinetAngle, cabinetBox, cabinetFootprint, countertopBox, type SurfaceFace } from './surfaces'
 import { add3, closestOnSegment, deg, dist2, dot3, len3, lerp3, norm3, scale3, sub3, v3 } from './vec'
 
 /** Projector incidence on each face is static geometry; cache it per config. */
@@ -37,7 +38,7 @@ function contentSamples(f: SurfaceFace): Vec3[] {
 }
 
 interface Scene {
-  occluders: { id: string; box: Box3 }[]
+  occluders: { id: string; box: Box3; edges?: FootprintEdge[] }[]
   samples: Map<string, Vec3[]>
   incidence: Map<string, number>
   mountOk: Map<string, boolean>
@@ -56,7 +57,11 @@ function sceneOf(cfg: KitchenConfig, faces: SurfaceFace[]): Scene {
   const shrink = (b: Box3): Box3 => ({ min: add3(b.min, e), max: sub3(b.max, e) })
   s = {
     occluders: [
-      ...cfg.cabinets.map((c) => ({ id: c.id, box: shrink(cabinetBox(c, cfg)) })),
+      ...cfg.cabinets.map((c) => ({
+        id: c.id,
+        box: shrink(cabinetBox(c, cfg)),
+        edges: cabinetAngle(c) ? footprintEdges(cabinetFootprint(c, cfg.room.width)) : undefined,
+      })),
       ...cfg.appliances.map((a) => ({ id: a.id, box: shrink(applianceBox(a, cfg)) })),
       ...cfg.countertops.map((c) => ({ id: c.id, box: shrink(countertopBox(c, cfg)) })),
     ],
@@ -234,7 +239,7 @@ export function computeProximity(
       for (const s of samples) {
         let hit: string | null = null
         for (const o of scene.occluders) {
-          if (o.id !== f.id && segmentHitsBox(eye, s, o.box)) {
+          if (o.id !== f.id && segmentHitsBox(eye, s, o.box) && (!o.edges || segmentHitsPrism(eye, s, o.edges, o.box, 1e-3))) {
             hit = o.id
             break
           }

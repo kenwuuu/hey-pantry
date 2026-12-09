@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultKitchen } from '../config/defaultKitchen'
 import type { SystemEvent } from '../contracts/events'
 import type { ProviderListeners } from '../contracts/provider'
+import type { RecipeProgress } from '../contracts/recipe'
 import type { TelemetryFrame } from '../contracts/telemetry'
 import type { VoiceCommand } from '../contracts/voice'
 import { LocalInventoryRepository } from '../inventory/repository'
@@ -12,12 +13,13 @@ function harness() {
   const frames: TelemetryFrame[] = []
   const events: SystemEvent[] = []
   const voice: VoiceCommand[] = []
+  const recipes: RecipeProgress[] = []
   let invChanged = 0
   const l: ProviderListeners = {
     frame: (f) => frames.push(f),
     event: (e) => events.push(e),
     voice: (v) => voice.push(v),
-    recipe: () => {},
+    recipe: (recipe) => recipes.push(recipe),
     status: () => {},
     inventoryChanged: () => invChanged++,
   }
@@ -25,7 +27,7 @@ function harness() {
   const sim = new SimulationProvider(repo)
   sim.start(createDefaultKitchen(), l)
   const last = () => frames[frames.length - 1]
-  return { sim, frames, events, voice, repo, last, invChanged: () => invChanged }
+  return { sim, frames, events, voice, recipes, repo, last, invChanged: () => invChanged }
 }
 
 describe('simulation pipeline', () => {
@@ -120,6 +122,18 @@ describe('simulation pipeline', () => {
     vi.advanceTimersByTime(3000)
     expect(h.last().health.camera.fps).toBeLessThanOrEqual(16)
     expect(h.last().health.camera.state).toBe('degraded')
+    h.sim.stop()
+  })
+
+  it('keeps recipe playback in sync for manual controls', () => {
+    const h = harness()
+    h.sim.send({ type: 'recipe.next' })
+    h.sim.send({ type: 'recipe.repeat' })
+    h.sim.send({ type: 'recipe.repeat' })
+    h.sim.send({ type: 'recipe.previous' })
+    expect(h.recipes.map(({ stepIndex, repeatId }) => [stepIndex, repeatId])).toEqual([
+      [0, undefined], [1, undefined], [1, 1], [1, 2], [0, undefined],
+    ])
     h.sim.stop()
   })
 

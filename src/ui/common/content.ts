@@ -1,6 +1,7 @@
-import { DEMO_RECIPE } from '../../config/recipe'
+import { recipeDefinition } from '../../config/recipe'
 import type { Vec3 } from '../../contracts/geometry'
 import type { KitchenConfig } from '../../contracts/kitchen'
+import type { TestPattern } from '../../contracts/telemetry'
 import { findItem } from '../../inventory/status'
 import type { AppState } from '../../state/store'
 import { applianceBox, cabinetBox, surfaceFace } from '../../spatial/surfaces'
@@ -36,33 +37,43 @@ export function activeLocate(s: Pick<AppState, 'voice' | 'inventory' | 'frame'>)
   return null
 }
 
-export function buildContentSpec(s: AppState, surfaceId: string | null): ContentSpec | null {
+export function buildContentSpec(s: AppState, surfaceId: string | null, recipePreview = false, pattern?: TestPattern): ContentSpec | null {
   const cab = s.config.cabinets.find((c) => c.id === surfaceId)
-  if (!cab) return null
-  const face = surfaceFace(cab, s.config)
+  if (!cab && !recipePreview) return null
+  const face = cab ? surfaceFace(cab, s.config) : null
   const locations: Record<string, string> = {}
   for (const it of s.inventory) locations[it.name.toLowerCase()] = `${locationLabel(s.config, it.cabinetId)}·${it.shelf + 1}`
   let locate: LocateCue | null = null
-  const item = activeLocate(s)
-  if (item) {
+  const item = recipePreview ? null : activeLocate(s)
+  if (item && face && cab) {
     const c = locationCenter(s.config, item.cabinetId)
     const offsetM = item.cabinetId === cab.id || !c ? 0 : dot3(sub3(c, face.center), face.uAxis)
     locate = { item: item.name, cabinetId: locationLabel(s.config, item.cabinetId), shelf: item.shelf, offsetM }
   }
+  const widthM = face?.contentWidth ?? 0.6
+  const heightM = face?.contentHeight ?? 0.42
   return {
-    recipe: DEMO_RECIPE,
+    recipe: recipeDefinition(s.recipe),
     stepIndex: s.recipe?.stepIndex ?? 0,
-    surfaceLabel: `${cab.label} · ${(face.contentWidth * 100).toFixed(0)}×${(face.contentHeight * 100).toFixed(0)} cm`,
-    widthM: face.contentWidth,
-    heightM: face.contentHeight,
-    pattern: s.frame?.projector.testPattern ?? 'none',
+    repeatId: s.recipe?.repeatId,
+    surfaceLabel: cab ? `${cab.label} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
+    widthM,
+    heightM,
+    pattern: pattern ?? (recipePreview ? 'none' : s.frame?.projector.testPattern ?? 'none'),
     locate,
     locations,
+    style: s.projectionStyle,
   }
 }
 
 /** Cheap key that changes whenever the rendered content would. */
 export function contentKey(spec: ContentSpec | null): string {
   if (!spec) return 'none'
-  return [spec.stepIndex, spec.surfaceLabel, spec.pattern, spec.locate?.item ?? '', spec.locate?.offsetM.toFixed(2) ?? '', Object.values(spec.locations).join('|')].join('#')
+  const { style, pattern } = spec
+  return [
+    spec.stepIndex, spec.repeatId, spec.surfaceLabel, spec.widthM, spec.heightM, pattern,
+    spec.recipe.title, spec.recipe.steps.length, JSON.stringify(spec.recipe.steps[spec.stepIndex]),
+    spec.locate?.item ?? '', spec.locate?.offsetM.toFixed(2) ?? '', Object.values(spec.locations).join('|'),
+    style.font, style.accent, style.textScale, style.showIngredients, style.showTimer,
+  ].join('#')
 }

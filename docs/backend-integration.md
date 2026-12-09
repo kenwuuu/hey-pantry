@@ -5,6 +5,52 @@ The workbench talks to the world through one interface, `DataProvider`
 `HardwareProvider` implements it over a WebSocket to the Python backend. The UI never
 knows which one is active. Switch with **SIM / LIVE** in the top bar.
 
+## Run the backend locally
+
+From the repository root, with Python 3.11+ and SQLite 3.35+:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+Run `npm run dev` in another terminal. In **LIVE**, keep the default endpoint
+`ws://localhost:8000/ws/telemetry`. Inventory starts empty and is stored in
+`backend/inventory.sqlite3`. Set `HEY_PANTRY_DATABASE` for a different file. The
+backend registers a cabinet ID in SQLite on the first PUT to that location.
+
+For camera capture, install the vision dependencies and set a device index or a
+local video file. On the first run, leave `HEY_PANTRY_CONFIG` unset and click the real
+camera's floor markers in the dashboard. Then export the kitchen config from
+**Calibrate → File → Export** and use it on subsequent runs. Import that same config
+into each dashboard session so its image dimensions and overlays match the backend.
+
+```bash
+python -m pip install -r backend/requirements-vision.txt
+HEY_PANTRY_CAMERA=0 HEY_PANTRY_CONFIG=./kitchen-config.json \
+  python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
+```
+
+With `HEY_PANTRY_CAMERA` unset, the backend sends offline camera health and inventory
+updates over WebSocket. With a source configured, it serves MJPEG and uses OpenCV's
+built-in full-body person detector. Without a valid floor map it sends detections and
+reports degraded camera health. Click the floor markers in LIVE mode, then export the
+config for the next restart. `config.update` applies camera, calibration and tracker
+settings in memory. The detector is a baseline for upright, fully visible people.
+Pose, voice, projector actuation and Hue integration are future work.
+
+Run one Uvicorn worker so clients share one capture and receive the same inventory
+notifications. This service has no authentication and defaults to loopback. The Vite
+dev and preview origins on `localhost` and `127.0.0.1` are allowed. Set
+`HEY_PANTRY_ORIGINS` to a comma-separated list when using a different browser origin.
+
+Run the backend tests with `python -m pip install httpx` and
+`python -m unittest discover -s backend -t .`. The tracker test needs the vision dependencies.
+
+## Target architecture
+
 ```
  camera ─▶ OpenCV / detector ─▶ tracker ─┐
                                          ├─▶ FastAPI ── ws://…/ws/telemetry ──▶ HardwareProvider ─▶ UI
@@ -31,7 +77,7 @@ JSON envelopes, `v: 1` (`src/contracts/protocol.ts`).
 | `telemetry`         | `frame: TelemetryFrame` (partial allowed) | one per vision frame, ~30 Hz |
 | `event`             | `event: SystemEvent`                      | coordinates, transitions, commands, errors |
 | `voice`             | `command: VoiceCommand`                   | after each utterance is handled |
-| `recipe`            | `progress: { recipeId, stepIndex }`       | |
+| `recipe`            | `progress: { recipeId, stepIndex, definition?, repeatId? }` | sent on connect and after recipe controls |
 | `inventory.changed` | —                                         | client re-reads `/api/inventory` |
 
 A minimal backend only needs to send `seq`, `t`, `detections`, `track` and `health` in
@@ -60,9 +106,19 @@ Minimal frame:
 ### Client → server
 
 `{ "v": 1, "type": "command", "command": ProviderCommand }`. Commands are `config.update`,
-`projection.testPattern`, `projection.pin`, `recipe.setStep`, `voice.utterance` (typed
-text injected after ASR), `lights.set`, and `selection.context` (the cabinets of the current
-recipe step, for the `taskHint` rule). `sim.*` commands are never sent to hardware.
+`projection.testPattern`, `projection.pin`, `recipe.load`, `recipe.setStep`, `recipe.next`,
+`recipe.previous`, `recipe.repeat`, `voice.utterance` (typed text injected after ASR),
+`lights.set`, and `selection.context` (the cabinets of the current recipe step, for
+the `taskHint` rule). `sim.*` commands are never sent to hardware.
+
+The LIVE backend stores the active recipe and step together in SQLite and broadcasts
+them to all dashboards. Reconnecting or restarting the server restores both.
+`recipe.load` takes a recipe definition with an ID, title, ordered steps, and optional
+ingredients and durations. The backend derives indices from the step order. Loading a
+different recipe ID starts at step one. Loading edits with the same ID preserves the
+current step where possible. `recipe.setStep` takes a zero-based integer `stepIndex`.
+Next and Previous stop at the ends. Repeat keeps the current step and sends a new
+`repeatId` so the projector redraws it. Read-aloud runs in the dashboard browser.
 
 ## Camera stream
 

@@ -74,6 +74,8 @@ export class SimulationProvider implements DataProvider {
 
   private faults = new Set<FaultId>()
   private stepIndex = 0
+  private recipe = DEMO_RECIPE
+  private repeatId = 0
   private lastCoordAt = -1e9
   private lastLinks: Record<string, LinkState> = {}
   private lastContentFits = true
@@ -95,7 +97,7 @@ export class SimulationProvider implements DataProvider {
     this.lastReal = performance.now()
     this.l.status('running', 'simulation')
     this.emit('system', 'info', 'sim', 'Simulation provider started', { tickHz: 30, camera: config.camera.id, projector: config.projector.id })
-    this.l.recipe({ recipeId: DEMO_RECIPE.id, stepIndex: this.stepIndex })
+    this.reportRecipe()
     this.timer = setInterval(() => this.tick(), TICK_MS)
   }
 
@@ -119,6 +121,21 @@ export class SimulationProvider implements DataProvider {
         break
       case 'recipe.setStep':
         this.setStep(cmd.stepIndex, 'operator')
+        break
+      case 'recipe.load': {
+        const step = cmd.recipe.id === this.recipe.id ? this.stepIndex : 0
+        this.recipe = cmd.recipe
+        this.setStep(step, 'operator')
+        break
+      }
+      case 'recipe.next':
+        this.setStep(this.stepIndex + 1, 'operator')
+        break
+      case 'recipe.previous':
+        this.setStep(this.stepIndex - 1, 'operator')
+        break
+      case 'recipe.repeat':
+        this.setStep(this.stepIndex, 'operator', true)
         break
       case 'selection.context':
         this.taskSurfaceIds = cmd.taskSurfaceIds
@@ -409,11 +426,16 @@ export class SimulationProvider implements DataProvider {
     this.emit('transition', 'info', 'selector', surfaceId ? `Projection pinned to ${surfaceId}` : 'Projection released to follow operator', { by, surface: surfaceId })
   }
 
-  private setStep(i: number, by: string) {
-    const n = DEMO_RECIPE.steps.length
+  private setStep(i: number, by: string, repeat = false) {
+    const n = this.recipe.steps.length
     this.stepIndex = clamp(i, 0, n - 1)
-    this.l.recipe({ recipeId: DEMO_RECIPE.id, stepIndex: this.stepIndex })
-    this.emit('command', 'info', 'recipe', `Recipe step ${this.stepIndex + 1}/${n}`, { by, step: this.stepIndex + 1 })
+    this.reportRecipe(repeat)
+    const label = repeat ? 'Repeated step' : 'Recipe step'
+    this.emit('command', 'info', 'recipe', `${label} ${this.stepIndex + 1}/${n}`, { by, step: this.stepIndex + 1 })
+  }
+
+  private reportRecipe(repeat = false) {
+    this.l.recipe({ recipeId: this.recipe.id, stepIndex: this.stepIndex, definition: this.recipe, ...(repeat ? { repeatId: ++this.repeatId } : {}) })
   }
 
   private setLights(on: boolean, brightness: number, by: string): boolean {
@@ -473,7 +495,7 @@ export class SimulationProvider implements DataProvider {
   }
 
   private async execute(intent: ParsedIntent): Promise<{ ok: boolean; action: string; detail?: string }> {
-    const n = DEMO_RECIPE.steps.length
+    const n = this.recipe.steps.length
     switch (intent.name) {
       case 'recipe.next':
         if (this.stepIndex >= n - 1) return { ok: false, action: 'none', detail: 'Already at final step' }
@@ -484,7 +506,7 @@ export class SimulationProvider implements DataProvider {
         this.setStep(this.stepIndex - 1, 'voice')
         return { ok: true, action: `step → ${this.stepIndex + 1}/${n}` }
       case 'recipe.repeat':
-        this.setStep(this.stepIndex, 'voice')
+        this.setStep(this.stepIndex, 'voice', true)
         return { ok: true, action: `re-project step ${this.stepIndex + 1}` }
       case 'recipe.goto': {
         const req = Number(intent.slots.step)

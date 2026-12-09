@@ -1,6 +1,6 @@
 import type { Mat3, Pixel, Quad, Vec3 } from '../contracts/geometry'
 import type { ProjectorSpec } from '../contracts/kitchen'
-import { estimateHomography } from './homography'
+import { rasterQuadHomography } from './homography'
 import type { SurfaceFace } from './surfaces'
 import { add3, cross3, deg, dot3, len3, norm3, rad, rayPlane, scale3, sub3, v3 } from './vec'
 
@@ -119,17 +119,7 @@ export function solveProjection(
   const prewarpPixels = px.every(Boolean) ? (px as Quad<Pixel>) : null
   const { width: W, height: H } = spec.resolution
   const contentFits = !!prewarpPixels && prewarpPixels.every((p) => p.u >= 0 && p.v >= 0 && p.u <= W && p.v <= H)
-  const prewarp = prewarpPixels
-    ? estimateHomography(
-        [
-          { x: 0, y: 0 },
-          { x: 1, y: 0 },
-          { x: 1, y: 1 },
-          { x: 0, y: 1 },
-        ],
-        prewarpPixels.map((p) => ({ x: p.u, y: p.v })),
-      )
-    : null
+  const prewarp = prewarpPixels ? rasterQuadHomography(prewarpPixels) : null
   const toProj = sub3(spec.position, face.center)
   const throwM = len3(toProj)
   const incidenceDeg = deg(Math.acos(Math.min(1, Math.max(-1, dot3(norm3(toProj), face.normal)))))

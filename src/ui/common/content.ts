@@ -1,6 +1,7 @@
 import { DEMO_RECIPE } from '../../config/recipe'
 import type { Vec3 } from '../../contracts/geometry'
 import type { KitchenConfig } from '../../contracts/kitchen'
+import type { TestPattern } from '../../contracts/telemetry'
 import { findItem } from '../../inventory/status'
 import type { AppState } from '../../state/store'
 import { applianceBox, cabinetBox, surfaceFace } from '../../spatial/surfaces'
@@ -36,7 +37,7 @@ export function activeLocate(s: Pick<AppState, 'voice' | 'inventory' | 'frame'>)
   return null
 }
 
-export function buildContentSpec(s: AppState, surfaceId: string | null, recipePreview = false): ContentSpec | null {
+export function buildContentSpec(s: AppState, surfaceId: string | null, recipePreview = false, pattern?: TestPattern): ContentSpec | null {
   const cab = s.config.cabinets.find((c) => c.id === surfaceId)
   if (!cab && !recipePreview) return null
   const face = cab ? surfaceFace(cab, s.config) : null
@@ -57,7 +58,7 @@ export function buildContentSpec(s: AppState, surfaceId: string | null, recipePr
     surfaceLabel: cab ? `${cab.label} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
     widthM,
     heightM,
-    pattern: recipePreview ? 'none' : s.frame?.projector.testPattern ?? 'none',
+    pattern: pattern ?? (recipePreview ? 'none' : s.frame?.projector.testPattern ?? 'none'),
     locate,
     locations,
     style: s.projectionStyle,

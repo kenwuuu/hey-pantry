@@ -1,5 +1,6 @@
 import type { FloorCalibrationPoint, KitchenConfig } from '../contracts/kitchen'
 import { buildCameraModel, projectFloor } from '../spatial/camera'
+import { normaliseRasterMappings } from '../spatial/rasterMapping'
 import { cabinetAngle } from '../spatial/surfaces'
 
 /**
@@ -127,6 +128,7 @@ export function normaliseConfig(raw: unknown): KitchenConfig | null {
     appliances: cfg.appliances ?? [],
     countertops: cfg.countertops ?? [],
     surfaceWarps: cfg.surfaceWarps ?? [],
+    rasterMappings: normaliseRasterMappings(cfg.rasterMappings, new Set(cfg.cabinets.map((c) => c.id))),
     selection: { ...def.selection, ...cfg.selection },
     tracking: { ...def.tracking, ...cfg.tracking },
     environment: { ...def.environment, ...cfg.environment },

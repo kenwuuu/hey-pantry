@@ -3,7 +3,7 @@ import { createDefaultKitchen, normaliseConfig } from '../config/defaultKitchen'
 import { loadProjectionStyle, saveProjectionStyle, type ProjectionStyle } from '../config/projectionStyle'
 import type { EventKind, SystemEvent } from '../contracts/events'
 import type { InventoryItem } from '../contracts/inventory'
-import type { KitchenConfig } from '../contracts/kitchen'
+import type { KitchenConfig, RasterMapping } from '../contracts/kitchen'
 import type { FaultId, ProviderCommand, ProviderKind, ProviderStatus } from '../contracts/provider'
 import type { RecipeProgress } from '../contracts/recipe'
 import type { TelemetryFrame } from '../contracts/telemetry'
@@ -35,6 +35,15 @@ function loadConfig(): KitchenConfig {
     /* fall through to defaults */
   }
   return createDefaultKitchen()
+}
+
+function persistConfig(config: KitchenConfig) {
+  useApp.setState({ config })
+  try {
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+  } catch {
+    /* ignore */
+  }
 }
 
 export interface AppState {
@@ -140,13 +149,11 @@ export const app = {
   },
   /** Persists, applies locally and forwards to the provider. */
   setConfig(config: KitchenConfig) {
-    useApp.setState({ config })
-    try {
-      localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
-    } catch {
-      /* ignore */
-    }
+    persistConfig(config)
     useApp.getState().send({ type: 'config.update', config })
+  },
+  setRasterMappings(rasterMappings: RasterMapping[]) {
+    persistConfig({ ...useApp.getState().config, rasterMappings })
   },
   /** Live preview while dragging: updates what is drawn, without persisting or notifying the provider. */
   previewConfig(config: KitchenConfig) {

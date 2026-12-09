@@ -1,10 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_PROJECTION_STYLE, RECIPE_ACCENTS, RECIPE_TEXT_SCALES, type ProjectionStyle } from '../../config/projectionStyle'
 import { DEMO_RECIPE } from '../../config/recipe'
 import type { TestPattern } from '../../contracts/telemetry'
-import { projectableSurfaces, surfaceFace } from '../../spatial/surfaces'
+import { initialRasterQuad, rasterMappingFor, sameRasterResolution } from '../../spatial/rasterMapping'
+import { projectableSurfaces, surfaceFace, type SurfaceFace } from '../../spatial/surfaces'
+import { openProjectorWindow, outputCabinet, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { ContentPreview, DoorView, RasterView } from '../common/OpticsViews'
+import { ProjectorOutput } from '../common/ProjectorOutput'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { StageTitle } from './Stage'
@@ -17,6 +21,73 @@ export const PATTERNS: { value: TestPattern; label: string; title: string }[] = 
   { value: 'colorbars', label: 'Bars', title: 'Colour bars + 11-step grey ramp' },
   { value: 'focus', label: 'Star', title: 'Siemens star for focus' },
 ]
+
+function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
+  const { mode, popup, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, popup, cabinetId, follow }) => ({ mode, popup, cabinetId, follow })))
+  const cfg = useApp((s) => s.config)
+  const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
+  const [blocked, setBlocked] = useState(false)
+  const { resolution } = cfg.projector
+  const cab = outputCabinet(cfg, cabinetId)
+  const face = faces.find((f) => f.id === cab?.id)
+  const selectedMapping = rasterMappingFor(cfg, cab?.id ?? null)
+  const mapped = faces.filter((f) => rasterMappingFor(cfg, f.id)).length
+  const activeFace = mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : face
+  const activeMapping = rasterMappingFor(cfg, activeFace?.id ?? null)
+
+  return (
+    <Section title="Projector output" aside={<span>{mapped}/{faces.length} mapped</span>}>
+      <div className="mb-2 flex flex-wrap gap-1">
+        <Btn onClick={() => setBlocked(!openProjectorWindow())}>{popup ? 'Focus projector window' : 'Open projector window'}</Btn>
+        {mode && <Btn onClick={() => useProjectorOutput.setState({ mode: null, draft: null })}>Stop output</Btn>}
+      </div>
+      {blocked && <p role="alert" className="mb-2 text-[12px] text-amber">Allow pop-ups for this page, then open the projector window again.</p>}
+      <label className="mb-2 flex items-center justify-between gap-2 text-[12px] text-fg-dim">
+        Cabinet
+        <select className="min-w-24 rounded-[3px] border border-line-strong bg-ink-950 px-2 py-1 text-fg" value={cab?.id ?? ''}
+          disabled={!faces.length} onChange={(e) => useProjectorOutput.setState({ cabinetId: e.target.value, draft: null })}>
+          {!faces.length && <option value="">No projectable cabinets</option>}
+          {faces.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+        </select>
+      </label>
+      <div className="mb-2 flex flex-wrap gap-1">
+        <Btn active={mode === 'calibrate'} disabled={!cab} onClick={() => useProjectorOutput.setState({ mode: 'calibrate', draft: null })}>Edit corners</Btn>
+        <Btn active={mode === 'project'} disabled={!mapped} onClick={() => useProjectorOutput.setState({ mode: 'project', draft: null })}>Project recipe</Btn>
+        <Btn active={mode === 'blackout'} onClick={() => useProjectorOutput.setState({ mode: 'blackout', draft: null })}>Blackout</Btn>
+      </div>
+      <label className="flex items-center gap-2 text-[12px] text-fg-dim">
+        <input type="checkbox" checked={follow} onChange={(e) => useProjectorOutput.setState({ follow: e.target.checked })} />
+        Follow cabinet selection during playback
+      </label>
+      {mode === 'calibrate' && cab && face && (
+        <div className="mt-2 space-y-2">
+          <p className="text-[12px] text-fg-dim">Drag the grid to move it or drag each corner to fit the cabinet. Edits save on release.</p>
+          <div className="flex items-center gap-2">
+            {selectedMapping ? (
+              <>
+                <span className="text-[12px] text-teal">Corners saved</span>
+                <Btn onClick={() => {
+                  useProjectorOutput.setState({ draft: null })
+                  setRasterMapping(cab.id, resolution, null)
+                }}>Clear corners</Btn>
+              </>
+            ) : (
+              <Btn onClick={() => setRasterMapping(cab.id, resolution, initialRasterQuad(resolution, face.contentWidth / face.contentHeight))}>Use these corners</Btn>
+            )}
+          </div>
+        </div>
+      )}
+      {mode === 'project' && !activeMapping && (
+        <p role="status" className="mt-2 text-[12px] text-amber">
+          {activeFace ? `Map ${activeFace.label} at ${resolution.width} × ${resolution.height} to display a recipe.` : 'Waiting for a cabinet selection.'}
+        </p>
+      )}
+      {mode === 'calibrate' && cab && !selectedMapping && cfg.rasterMappings?.some((m) => m.surfaceId === cab.id && !sameRasterResolution(m.resolution, resolution)) && (
+        <p className="mt-2 text-[12px] text-amber">This cabinet has saved corners at a different raster resolution.</p>
+      )}
+    </Section>
+  )
+}
 
 function RecipeStyleControls({ surfaceId }: { surfaceId: string | null }) {
   const style = useApp((s) => s.projectionStyle)
@@ -80,6 +151,7 @@ export function ProjectionPanel() {
 
   return (
     <div>
+      <ProjectorOutputControls faces={faces} />
       <Section title="Rendered content" aside={<span className="font-mono text-[10.5px] text-fg-mute">door-rectified</span>}>
         <div className="border border-line">
           <ContentPreview surfaceId={p?.surfaceId ?? null} />
@@ -168,15 +240,20 @@ export function ProjectionPanel() {
 }
 
 export function ProjectionStage() {
-  const surfaceId = useApp((s) => s.frame?.projector.surfaceId ?? null)
+  const modelSurfaceId = useApp((s) => s.frame?.projector.surfaceId ?? null)
+  const cfg = useApp((s) => s.config)
+  const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
+  const { mode, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, cabinetId, follow }) => ({ mode, cabinetId, follow })))
+  const outputSurfaceId = mode === 'project' && follow ? trackedId : outputCabinet(cfg, cabinetId)?.id ?? null
+  const surfaceId = mode === 'blackout' ? null : mode ? outputSurfaceId : modelSurfaceId
   const events = useApp((s) => s.events)
   const transitions = useMemo(() => events.filter((e) => e.kind === 'transition').slice(-6).reverse(), [events])
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <div className="flex min-h-0 flex-col border-r border-line">
-        <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">content quad = door corners projected into the raster (pre-warp)</span>}>projector raster</StageTitle>
-        <div className="min-h-0 flex-1">
-          <RasterView />
+        <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">{mode === 'calibrate' ? 'drag corners · projector pixels' : mode ? 'projector window' : 'content quad = door corners projected into the raster (pre-warp)'}</span>}>projector raster</StageTitle>
+        <div className="relative min-h-0 flex-1">
+          {mode ? <ProjectorOutput /> : <RasterView />}
         </div>
       </div>
       <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">

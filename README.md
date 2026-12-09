@@ -84,9 +84,26 @@ npm run build
 4. Walk through the calibrated area. Check the track in *02 Vision*, the selected door
    in *03 Proximity*, and the pre-warped raster in *04 Projection*.
 
-The live camera drives the cabinet selection and pre-warp preview in the browser.
-Physical projection still needs an output that presents the clean raster fullscreen
-on the projector. Automatic aiming also needs a mount driver and position feedback.
+The live camera drives cabinet selection. A fixed projector connected as a second
+display can show the recipe using the manual mapping below. Automatic aiming requires
+a mount driver and position feedback.
+
+## Calibrate a fixed projector
+
+1. Extend your desktop onto the projector. Set the projector's native resolution in
+   *08 Kitchen → Projector* and use the same display resolution on the computer.
+2. In *04 Projection → Projector output*, open the projector window, move it onto the
+   projector display, then choose **Enter fullscreen** in that window.
+3. Pick a cabinet and choose **Edit corners**. Drag the grid into position, then
+   fit each corner using the projector window or the dashboard raster. Edits save on
+   release. Repeat for each cabinet you can reach from this projector position.
+4. Choose **Project recipe**. Select a fixed cabinet or enable **Follow cabinet
+   selection during playback**. The output stays black for a cabinet without saved
+   corners. **Blackout** clears the image while leaving the projector window open.
+
+The kitchen config saves manual corners per cabinet and raster resolution. Export
+it in *09 Calibrate → File* to keep a copy of the layout for that projector placement.
+If the projector moves, calibrate each destination again.
 
 ## Architecture
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { startProvider } from './state/runtime'
 import { useApp } from './state/store'
+import { ProjectorOutputWindow } from './ui/common/ProjectorOutput'
 import { BottomDeck } from './ui/deck/BottomDeck'
 import { NavRail } from './ui/layout/NavRail'
 import { TopBar } from './ui/layout/TopBar'
@@ -34,6 +35,7 @@ export default function App() {
       <aside className="relative z-10 min-h-0 overflow-y-auto border-l border-line bg-ink-900">
         <RightPanel module={module} />
       </aside>
+      <ProjectorOutputWindow />
     </div>
   )
 }

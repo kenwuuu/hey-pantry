@@ -397,7 +397,12 @@ function CabinetsTab() {
   }
   const del = () => {
     if (!c) return
-    set({ ...cfg, cabinets: cfg.cabinets.filter((x) => x.id !== sel), surfaceWarps: cfg.surfaceWarps.filter((w) => w.surfaceId !== sel) })
+    set({
+      ...cfg,
+      cabinets: cfg.cabinets.filter((x) => x.id !== sel),
+      surfaceWarps: cfg.surfaceWarps.filter((w) => w.surfaceId !== sel),
+      rasterMappings: cfg.rasterMappings?.filter((mapping) => mapping.surfaceId !== sel),
+    })
     choose(cfg.cabinets.find((x) => x.id !== sel)?.id ?? '')
   }
   const byWall = (w: WallId) => cfg.cabinets.filter((x) => x.wall === w).sort((a, b) => a.offset - b.offset || b.elevation - a.elevation)

@@ -1,4 +1,4 @@
-import type { Pixel, Vec2, Vec3 } from './geometry'
+import type { Pixel, Quad, Vec2, Vec3 } from './geometry'
 
 /** Which wall a run of cabinets is attached to. */
 export type WallId = 'back' | 'left' | 'right'
@@ -256,10 +256,19 @@ export interface KitchenConfig {
   projector: ProjectorSpec
   floorCalibration: FloorCalibrationPoint[]
   surfaceWarps: SurfaceWarp[]
+  /** Measured corners for a fixed projector, independent of the modelled door warp. */
+  rasterMappings?: RasterMapping[]
   selection: SelectionParams
   tracking: TrackingParams
   /** Fraction of the door face reserved as margin on each side. */
   surfaceMargin: number
   environment: EnvironmentSpec
   occupant: OccupantSpec
+}
+
+export interface RasterMapping {
+  surfaceId: string
+  resolution: ProjectorSpec['resolution']
+  /** Projector raster coordinates ordered top-left, top-right, bottom-right, bottom-left. */
+  corners: Quad<Pixel>
 }

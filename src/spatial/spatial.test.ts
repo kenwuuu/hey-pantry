@@ -3,7 +3,7 @@ import { createDefaultKitchen, normaliseConfig } from '../config/defaultKitchen'
 import { fmtImperial, fmtMetric } from '../ui/common/units'
 import { checkSpec, surfaceOptics } from './specCheck'
 import { buildCameraModel, floorToImageHomography, inFrame, projectFloor, projectPoint } from './camera'
-import { applyHomography, estimateHomography, invert3, reprojectionRms } from './homography'
+import { applyHomography, estimateHomography, invert3, rasterQuadHomography, reprojectionRms } from './homography'
 import { aimAngles, aimImageCenter, frustumRay, projectorPose, solveProjection } from './projector'
 import { footprintEdges, segmentHitsPrism } from './footprint'
 import { computeProximity } from './proximity'
@@ -12,6 +12,7 @@ import { bestCandidate, comfortPenalty, withoutVisibilityRules } from './proximi
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import type { InventoryItem } from '../contracts/inventory'
 import { initialSelection, stepSelection } from './selection'
+import { initialRasterQuad, isRasterQuad, rasterMappingFor, translateRasterQuad } from './rasterMapping'
 import { cabinetBox, cabinetFootprint, constrainToWalkable, projectableSurfaces, surfaceFace } from './surfaces'
 import { dot3, norm3, sub3, v2, v3 } from './vec'
 
@@ -77,6 +78,42 @@ describe('projector', () => {
     const c = applyHomography(sol.prewarp!, { x: 0.5, y: 0.5 })!
     expect(c.x).toBeCloseTo(640, 0)
     expect(c.y).toBeCloseTo(360, 0)
+  })
+})
+
+describe('manual projector raster mapping', () => {
+  const resolution = cfg.projector.resolution
+  const corners = initialRasterQuad(resolution, 1.5)
+
+  it('warps into the edited pixel corners and rejects folded or out-of-raster rectangles', () => {
+    const edited = { u: corners[0].u - 25, v: corners[0].v + 5 }
+    const quad = [edited, corners[1], corners[2], corners[3]]
+    expect(isRasterQuad(quad, resolution)).toBe(true)
+    if (!isRasterQuad(quad, resolution)) throw new Error('Expected a valid raster quad')
+    const projected = applyHomography(rasterQuadHomography(quad)!, v2(0, 0))!
+    expect(projected.x).toBeCloseTo(edited.u)
+    expect(projected.y).toBeCloseTo(edited.v)
+    expect(isRasterQuad([quad[2], quad[1], quad[0], quad[3]], resolution)).toBe(false)
+    expect(isRasterQuad([{ u: -1, v: 0 }, quad[1], quad[2], quad[3]], resolution)).toBe(false)
+  })
+
+  it('moves the whole grid without changing its shape or leaving the raster', () => {
+    const shifted = translateRasterQuad(corners, { u: 5000, v: -5000 }, resolution)
+    expect(shifted[1].u).toBe(resolution.width)
+    expect(shifted[0].v).toBe(0)
+    expect(shifted[1].u - shifted[0].u).toBe(corners[1].u - corners[0].u)
+    expect(isRasterQuad(shifted, resolution)).toBe(true)
+  })
+
+  it('restores mappings by cabinet and native resolution while ignoring invalid imports', () => {
+    const valid = { surfaceId: 'U1', resolution, corners }
+    const imported = normaliseConfig(JSON.parse(JSON.stringify({ ...cfg, rasterMappings: [
+      valid, { ...valid, surfaceId: 'missing' }, { ...valid, corners: [corners[0], corners[0], corners[2], corners[3]] },
+    ] })))!
+    expect(imported.rasterMappings).toEqual([valid])
+    expect(rasterMappingFor(imported, 'U1')).toEqual(valid)
+    expect(rasterMappingFor(imported, 'U2')).toBeUndefined()
+    expect(rasterMappingFor({ ...imported, projector: { ...imported.projector, resolution: { width: 1920, height: 1080 } } }, 'U1')).toBeUndefined()
   })
 })
 

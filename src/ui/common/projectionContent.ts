@@ -1,3 +1,4 @@
+import { RECIPE_ACCENTS, type ProjectionStyle } from '../../config/projectionStyle'
 import type { Recipe } from '../../contracts/recipe'
 import type { TestPattern } from '../../contracts/telemetry'
 
@@ -20,6 +21,7 @@ export interface ContentSpec {
   locate: LocateCue | null
   /** item name → "U3·2" style location, for ingredient tags. */
   locations: Record<string, string>
+  style: ProjectionStyle
 }
 
 const FG = '#f1f5f9'
@@ -42,9 +44,8 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
 }
 
 /**
- * Draws exactly what the projector puts on the door, in door-rectified
- * space (before the pre-warp). Black is "no light". Sizes scale with the
- * physical width so type is legible at arm's length (≈ 18 mm cap height).
+ * Draws content in door-rectified space before the pre-warp.
+ * Black represents the parts of the raster with no projected content.
  */
 export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, H: number, s: ContentSpec) {
   ctx.save()
@@ -62,32 +63,47 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
   const step = s.recipe.steps[s.stepIndex]
   const n = s.recipe.steps.length
   const mono = (px: number, weight = 500) => `${weight} ${px}px "IBM Plex Mono", ui-monospace, Menlo, monospace`
-  const sans = (px: number, weight = 500) => `${weight} ${px}px Inter, ui-sans-serif, system-ui, sans-serif`
+  const sans = (px: number, weight = 500) => `${weight} ${px}px "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif`
+  const instructionFont = s.style.font === 'mono' ? mono : sans
+  const accent = RECIPE_ACCENTS[s.style.accent]
+  const timer = s.style.showTimer ? step?.durationS : undefined
 
   // header: recipe + step counter + progress ticks
   const hSize = Math.max(10, W * 0.04)
   ctx.font = mono(hSize, 600)
-  ctx.fillStyle = ACC
+  ctx.fillStyle = accent
   ctx.textBaseline = 'top'
-  ctx.fillText(`STEP ${s.stepIndex + 1}/${n}`, pad, pad)
+  const stepLabel = `STEP ${s.stepIndex + 1}/${n}`
+  ctx.fillText(stepLabel, pad, pad)
   ctx.fillStyle = DIM
   ctx.textAlign = 'right'
-  ctx.fillText(s.recipe.title.toUpperCase(), W - pad, pad)
+  ctx.fillText(s.recipe.title.toUpperCase(), W - pad, pad, W - 3 * pad - ctx.measureText(stepLabel).width)
   ctx.textAlign = 'left'
   const tickY = pad + hSize * 1.6
   const tickW = (W - pad * 2 - (n - 1) * 4) / n
   for (let i = 0; i < n; i++) {
-    ctx.fillStyle = i < s.stepIndex ? '#2dd4bf88' : i === s.stepIndex ? ACC : '#ffffff22'
+    ctx.fillStyle = i < s.stepIndex ? `${accent}88` : i === s.stepIndex ? accent : '#ffffff22'
     ctx.fillRect(pad + i * (tickW + 4), tickY, tickW, Math.max(2, W * 0.006))
   }
 
   // instruction
-  const bodySize = Math.max(12, W * 0.072)
-  ctx.font = sans(bodySize, 600)
+  const maxWidth = W - pad * 2
+  const timerY = H - pad - W * 0.05
+  const overlayHeight = W * 0.2
+  const copyBottom = Math.min(timer ? timerY - W * 0.025 : H - pad, s.locate ? H - overlayHeight - pad : H - pad)
+  let bodySize = Math.max(12, W * 0.072) * s.style.textScale
+  ctx.font = instructionFont(bodySize, 600)
+  let lines = wrap(ctx, step?.instruction ?? '', maxWidth)
+  while (tickY + bodySize * (0.9 + lines.length * 1.22) > copyBottom && bodySize > 8) {
+    bodySize = Math.max(8, bodySize * 0.9)
+    ctx.font = instructionFont(bodySize, 600)
+    lines = wrap(ctx, step?.instruction ?? '', maxWidth)
+  }
   ctx.fillStyle = FG
   let y = tickY + bodySize * 0.9
-  for (const line of wrap(ctx, step?.instruction ?? '', W - pad * 2)) {
-    ctx.fillText(line, pad, y)
+  for (const line of lines) {
+    if (y + bodySize > copyBottom) break
+    ctx.fillText(line, pad, y, maxWidth)
     y += bodySize * 1.22
   }
 
@@ -95,16 +111,18 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
   y += bodySize * 0.4
   const ingSize = Math.max(9, W * 0.042)
   ctx.font = mono(ingSize, 500)
-  for (const ing of step?.ingredients ?? []) {
-    if (y > H - pad - ingSize * 3) break
+  const ingredients = s.style.showIngredients ? step?.ingredients ?? [] : []
+  for (const ing of ingredients) {
+    if (y + ingSize > copyBottom) break
     ctx.fillStyle = FG
-    ctx.fillText(ing.amount.padEnd(9, ' '), pad, y)
-    ctx.fillStyle = DIM
     const amtW = ctx.measureText('000000000 ').width
-    ctx.fillText(ing.name, pad + amtW, y)
+    ctx.fillText(ing.amount, pad, y, amtW - ingSize)
+    ctx.fillStyle = DIM
     const loc = s.locations[ing.name.toLowerCase()]
+    const locW = loc ? ctx.measureText(loc).width + ingSize : 0
+    ctx.fillText(ing.name, pad + amtW, y, maxWidth - amtW - locW)
     if (loc) {
-      ctx.fillStyle = ACC
+      ctx.fillStyle = accent
       ctx.textAlign = 'right'
       ctx.fillText(loc, W - pad, y)
       ctx.textAlign = 'left'
@@ -113,17 +131,17 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
   }
 
   // duration cue
-  if (step?.durationS) {
+  if (timer && !s.locate) {
     ctx.font = mono(Math.max(10, W * 0.05), 600)
-    ctx.fillStyle = ACC
-    const mm = Math.floor(step.durationS / 60)
-    const ss = (step.durationS % 60).toString().padStart(2, '0')
-    ctx.fillText(`◷ ${mm}:${ss}`, pad, H - pad - W * 0.05)
+    ctx.fillStyle = accent
+    const mm = Math.floor(timer / 60)
+    const ss = (timer % 60).toString().padStart(2, '0')
+    ctx.fillText(`◷ ${mm}:${ss}`, pad, timerY)
   }
 
   // locate cue overlay
   if (s.locate) {
-    const bh = W * 0.2
+    const bh = overlayHeight
     ctx.fillStyle = '#000000e6'
     ctx.fillRect(0, H - bh - pad * 0.5, W, bh + pad * 0.5)
     ctx.strokeStyle = ACC

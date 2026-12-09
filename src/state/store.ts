@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createDefaultKitchen, normaliseConfig } from '../config/defaultKitchen'
+import { loadProjectionStyle, saveProjectionStyle, type ProjectionStyle } from '../config/projectionStyle'
 import type { EventKind, SystemEvent } from '../contracts/events'
 import type { InventoryItem } from '../contracts/inventory'
 import type { KitchenConfig } from '../contracts/kitchen'
@@ -46,6 +47,7 @@ export interface AppState {
   events: SystemEvent[]
   voice: VoiceCommand[]
   recipe: RecipeProgress | null
+  projectionStyle: ProjectionStyle
   inventory: InventoryItem[]
   inventoryVersion: number
 
@@ -86,6 +88,7 @@ export const useApp = create<AppState>()(() => ({
   events: [],
   voice: [],
   recipe: null,
+  projectionStyle: loadProjectionStyle(),
   inventory: [],
   inventoryVersion: 0,
   module: 'twin',
@@ -172,6 +175,10 @@ export const app = {
     } catch {
       /* ignore */
     }
+  },
+  setProjectionStyle(style: ProjectionStyle) {
+    useApp.setState({ projectionStyle: style })
+    saveProjectionStyle(style)
   },
   resetConfig() {
     app.setConfig(createDefaultKitchen())

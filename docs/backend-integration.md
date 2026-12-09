@@ -22,9 +22,10 @@ Run `npm run dev` in another terminal. In **LIVE**, keep the default endpoint
 backend registers a cabinet ID in SQLite on the first PUT to that location.
 
 For camera capture, install the vision dependencies and set a device index or a
-local video file. Use the kitchen config exported from **Calibrate → File → Export**
-when you have clicked the real camera's floor markers. Import the same config into
-each dashboard session so its image dimensions and overlays match the backend.
+local video file. On the first run, leave `HEY_PANTRY_CONFIG` unset and click the real
+camera's floor markers in the dashboard. Then export the kitchen config from
+**Calibrate → File → Export** and use it on subsequent runs. Import that same config
+into each dashboard session so its image dimensions and overlays match the backend.
 
 ```bash
 python -m pip install -r backend/requirements-vision.txt

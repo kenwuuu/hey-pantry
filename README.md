@@ -68,6 +68,24 @@ npm run build
   with a non-spatial artefact (camera image, raster, tables) open a stage below the 3D view.
 - **Provenance tags** on every value: `SIM` simulator truth · `MEAS` measured ·
   `EST` model estimate · `DER` derived · `CFG` configured.
+- **Recipe style** in *04 Projection* controls instruction font and size, accent color,
+  ingredient rows, and the timer cue. The preview uses the active door's proportions
+  when available. The settings also apply to the pre-warped raster and the 3D door,
+  and are saved in the browser.
+
+## Camera testing at home
+
+1. Run the local dashboard and the [Python backend with camera capture](docs/backend-integration.md#run-the-backend-locally).
+2. Enter your actual kitchen, camera, and projector measurements in *08 Kitchen*.
+3. Switch to **Live hardware**. In *09 Calibrate → Floor map*, enter at least four
+   measured floor points and match them to their positions in the live camera image.
+   Export the config and use that file when restarting the backend.
+4. Walk through the calibrated area. Check the track in *02 Vision*, the selected door
+   in *03 Proximity*, and the pre-warped raster in *04 Projection*.
+
+The live camera drives the cabinet selection and pre-warp preview in the browser.
+Physical projection still needs an output that presents the clean raster fullscreen
+on the projector. Automatic aiming also needs a mount driver and position feedback.
 
 ## Architecture
 

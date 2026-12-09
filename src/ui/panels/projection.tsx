@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
+import { DEFAULT_PROJECTION_STYLE, RECIPE_ACCENTS, RECIPE_TEXT_SCALES, type ProjectionStyle } from '../../config/projectionStyle'
 import { DEMO_RECIPE } from '../../config/recipe'
 import type { TestPattern } from '../../contracts/telemetry'
 import { projectableSurfaces, surfaceFace } from '../../spatial/surfaces'
-import { useApp } from '../../state/store'
+import { app, useApp } from '../../state/store'
 import { ContentPreview, DoorView, RasterView } from '../common/OpticsViews'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
 import { fmt } from '../common/theme'
@@ -17,12 +18,61 @@ export const PATTERNS: { value: TestPattern; label: string; title: string }[] = 
   { value: 'focus', label: 'Star', title: 'Siemens star for focus' },
 ]
 
+function RecipeStyleControls({ surfaceId }: { surfaceId: string | null }) {
+  const style = useApp((s) => s.projectionStyle)
+  const update = (patch: Partial<ProjectionStyle>) => app.setProjectionStyle({ ...app.get().projectionStyle, ...patch })
+  const select = 'w-full rounded-[3px] border border-line-strong bg-ink-950 px-2 py-1 text-fg'
+  return (
+    <Section title="Recipe style" aside={<Btn onClick={() => app.setProjectionStyle(DEFAULT_PROJECTION_STYLE)}>Reset</Btn>}>
+      <div className="grid grid-cols-2 gap-2 text-[12px] text-fg-dim">
+        <label className="space-y-1">
+          <span>Instruction font</span>
+          <select className={select} value={style.font} onChange={(e) => update({ font: e.target.value as ProjectionStyle['font'] })}>
+            <option value="sans">Sans serif</option>
+            <option value="mono">Monospace</option>
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span>Instruction size</span>
+          <select className={select} value={style.textScale} onChange={(e) => {
+            const scale = RECIPE_TEXT_SCALES.find((value) => String(value) === e.target.value)
+            if (scale !== undefined) update({ textScale: scale })
+          }}>
+            {RECIPE_TEXT_SCALES.map((scale) => <option key={scale} value={scale}>{Math.round(scale * 100)}%</option>)}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span>Accent color</span>
+          <select className={`${select} capitalize`} value={style.accent} onChange={(e) => update({ accent: e.target.value as ProjectionStyle['accent'] })}>
+            {Object.keys(RECIPE_ACCENTS).map((accent) => <option key={accent} value={accent}>{accent}</option>)}
+          </select>
+        </label>
+        <div className="flex flex-col justify-end gap-1.5 pb-0.5">
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={style.showIngredients} onChange={(e) => update({ showIngredients: e.target.checked })} />
+            Ingredients
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input type="checkbox" checked={style.showTimer} onChange={(e) => update({ showTimer: e.target.checked })} />
+            Timer cue
+          </label>
+        </div>
+      </div>
+      <div className="mt-2 border border-line">
+        <ContentPreview surfaceId={surfaceId} recipePreview />
+      </div>
+    </Section>
+  )
+}
+
 export function ProjectionPanel() {
   const f = useApp((s) => s.frame)
   const cfg = useApp((s) => s.config)
   const send = useApp((s) => s.send)
   const recipe = useApp((s) => s.recipe)
+  const live = useApp((s) => s.providerKind === 'hardware')
   const p = f?.projector
+  const previewOnly = live && !p?.connected
   const faces = useMemo(() => projectableSurfaces(cfg), [cfg])
   const cab = cfg.cabinets.find((c) => c.id === p?.surfaceId)
   const face = cab ? surfaceFace(cab, cfg) : null
@@ -43,9 +93,13 @@ export function ProjectionPanel() {
             </span>
           )}
           <div className="flex-1" />
-          <span className={p?.shutterOpen ? 'text-teal' : 'text-amber'}>{p?.shutterOpen ? '● ON AIR' : p?.slewing ? '◌ SLEWING' : '○ SHUTTER'}</span>
+          <span className={previewOnly ? 'text-fg-mute' : p?.shutterOpen ? 'text-teal' : 'text-amber'}>
+            {previewOnly ? 'RASTER PREVIEW' : p?.shutterOpen ? '● ON AIR' : p?.slewing ? '◌ SLEWING' : '○ SHUTTER'}
+          </span>
         </div>
       </Section>
+
+      <RecipeStyleControls surfaceId={p?.surfaceId ?? faces[0]?.id ?? null} />
 
       <Section title="Projection geometry" aside={<Prov p="DER" />}>
         <Tiles

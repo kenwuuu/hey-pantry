@@ -49,7 +49,7 @@ export function startProvider(kind: ProviderKind) {
   inventoryRepo = kind === 'simulation' ? localRepo : new HttpInventoryRepository(httpBaseFromWs(s.liveUrl))
   provider = kind === 'simulation' ? new SimulationProvider(inventoryRepo) : new HardwareProvider(s.liveUrl)
   const p = provider
-  app.set({ providerKind: kind, frame: null, faults: [], send: (cmd) => p.send(cmd) })
+  app.set({ providerKind: kind, frame: null, recipe: null, faults: [], send: (cmd) => p.send(cmd) })
   p.start(s.config, {
     frame(frame) {
       const cfg = app.get().config

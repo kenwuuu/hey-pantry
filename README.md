@@ -100,6 +100,9 @@ a mount driver and position feedback.
 4. Choose **Project recipe**. Select a fixed cabinet or enable **Follow cabinet
    selection during playback**. The output stays black for a cabinet without saved
    corners. **Blackout** clears the image while leaving the projector window open.
+5. Use **Previous**, **Repeat**, and **Next** in the **Recipe** panel, or pick an
+   instruction from the list. In LIVE mode, all connected dashboards and their
+   projector windows follow the backend's current step.
 
 The kitchen config saves manual corners per cabinet and raster resolution. Export
 it in *09 Calibrate → File* to keep a copy of the layout for that projector placement.

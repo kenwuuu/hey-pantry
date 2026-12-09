@@ -55,6 +55,7 @@ export function buildContentSpec(s: AppState, surfaceId: string | null, recipePr
   return {
     recipe: DEMO_RECIPE,
     stepIndex: s.recipe?.stepIndex ?? 0,
+    repeatId: s.recipe?.repeatId,
     surfaceLabel: cab ? `${cab.label} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
     widthM,
     heightM,
@@ -70,7 +71,7 @@ export function contentKey(spec: ContentSpec | null): string {
   if (!spec) return 'none'
   const { style, pattern } = spec
   return [
-    spec.stepIndex, spec.surfaceLabel, spec.widthM, spec.heightM, pattern,
+    spec.stepIndex, spec.repeatId, spec.surfaceLabel, spec.widthM, spec.heightM, pattern,
     spec.locate?.item ?? '', spec.locate?.offsetM.toFixed(2) ?? '', Object.values(spec.locations).join('|'),
     style.font, style.accent, style.textScale, style.showIngredients, style.showTimer,
   ].join('#')

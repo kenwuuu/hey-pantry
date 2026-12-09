@@ -1,11 +1,13 @@
 import asyncio
 import json
 import os
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic, time_ns
 from uuid import uuid4
 
+from anyio import create_task_group
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -19,6 +21,8 @@ from .vision import CameraPipeline, FloorTracker, Kitchen
 DEFAULT_ORIGINS = ','.join(
     f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (5173, 4173)
 )
+DEMO_RECIPE = json.loads((Path(__file__).resolve().parents[1] / 'src/config/shakshuka.json').read_text(encoding='utf-8'))
+RECIPE_COMMANDS = {'recipe.setStep', 'recipe.next', 'recipe.previous', 'recipe.repeat'}
 
 
 def message(kind: str, **payload) -> dict:
@@ -33,6 +37,8 @@ class LiveTelemetry:
         self.changed = asyncio.Condition()
         self.stopping = asyncio.Event()
         self.inventory_revision = 0
+        self.recipe = {'recipeId': DEMO_RECIPE['id'], 'stepIndex': 0}
+        self.recipe_repeats = 0
         self.frame = None
         self.jpeg = None
 
@@ -95,6 +101,27 @@ class LiveTelemetry:
     async def inventory_changed(self) -> None:
         async with self.changed:
             self.inventory_revision += 1
+            self.changed.notify_all()
+
+    async def update_recipe(self, command: dict) -> None:
+        kind = command['type']
+        last = len(DEMO_RECIPE['steps']) - 1
+        async with self.changed:
+            step = self.recipe['stepIndex']
+            if kind == 'recipe.setStep':
+                step = command.get('stepIndex')
+                if type(step) is not int or not 0 <= step <= last:
+                    raise ValueError(f'Recipe stepIndex must be an integer between 0 and {last}')
+            elif kind == 'recipe.next':
+                step = min(step + 1, last)
+            elif kind == 'recipe.previous':
+                step = max(step - 1, 0)
+
+            progress = {'recipeId': DEMO_RECIPE['id'], 'stepIndex': step}
+            if kind == 'recipe.repeat':
+                self.recipe_repeats += 1
+                progress['repeatId'] = self.recipe_repeats
+            self.recipe = progress
             self.changed.notify_all()
 
     async def update_kitchen(self, kitchen: Kitchen) -> None:
@@ -202,10 +229,16 @@ def create_app() -> FastAPI:
         async def updates() -> None:
             nonlocal revision
             previous = None
+            previous_recipe = None
             while True:
                 async with live.changed:
-                    await live.changed.wait_for(lambda: live.frame is not previous or live.inventory_revision != revision)
+                    await live.changed.wait_for(lambda: live.frame is not previous or live.inventory_revision != revision
+                                                or live.recipe is not previous_recipe)
                     frame, latest_revision = live.frame, live.inventory_revision
+                    recipe = live.recipe
+                if recipe is not previous_recipe:
+                    await send(message('recipe', progress=recipe))
+                    previous_recipe = recipe
                 if latest_revision != revision:
                     await send(message('inventory.changed'))
                     revision = latest_revision
@@ -236,20 +269,25 @@ def create_app() -> FastAPI:
                     await live.update_kitchen(kitchen)
                     if not command.get('preview'):
                         await send(live.event('calibration', 'info', 'Kitchen configuration applied'))
+                elif kind in RECIPE_COMMANDS:
+                    try:
+                        await live.update_recipe(command)
+                    except ValueError as exc:
+                        await send(live.event('error', 'warn', str(exc)))
                 elif kind != 'selection.context':  # Selection is derived in HardwareProvider.
                     await send(live.event('error', 'warn', f'Unsupported backend command: {kind}'))
 
-        tasks = [asyncio.create_task(updates()), asyncio.create_task(commands())]
-        try:
-            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                task.result()
-        except WebSocketDisconnect:
-            pass
-        finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+        async with create_task_group() as tasks:
+            async def connected(worker: Callable[[], Awaitable[None]]) -> None:
+                try:
+                    await worker()
+                except WebSocketDisconnect:
+                    pass
+                finally:
+                    tasks.cancel_scope.cancel()
+
+            tasks.start_soon(connected, updates)
+            tasks.start_soon(connected, commands)
 
     return app
 

@@ -136,22 +136,63 @@ function RecipeStyleControls({ surfaceId }: { surfaceId: string | null }) {
   )
 }
 
+function RecipeControls() {
+  const recipe = useApp((s) => s.recipe)
+  const running = useApp((s) => s.providerStatus === 'running')
+  const send = useApp((s) => s.send)
+  const ready = running && recipe?.recipeId === DEMO_RECIPE.id
+  const step = recipe?.stepIndex ?? 0
+
+  return (
+    <Section title={`Recipe · ${DEMO_RECIPE.title}`} aside={
+      <span aria-live="polite" aria-atomic="true" className="font-mono text-[11px] text-teal">
+        {recipe ? `${step + 1}/${DEMO_RECIPE.steps.length}` : '—'}
+      </span>
+    }>
+      <div className="mb-1.5 flex flex-wrap gap-1">
+        <Btn onClick={() => send({ type: 'recipe.previous' })} disabled={!ready || step === 0}>Previous</Btn>
+        <Btn onClick={() => send({ type: 'recipe.repeat' })} disabled={!ready}>Repeat</Btn>
+        <Btn onClick={() => send({ type: 'recipe.next' })} disabled={!ready || step >= DEMO_RECIPE.steps.length - 1}>Next</Btn>
+      </div>
+      <div role="status" className="text-[12px] text-fg-dim">
+        {!ready ? 'Waiting for recipe state.' : recipe?.repeatId !== undefined && (
+          <span key={recipe.repeatId}>Repeated step {step + 1}.</span>
+        )}
+      </div>
+      <ol className="space-y-px">
+        {DEMO_RECIPE.steps.map((s) => (
+          <li key={s.index}>
+            <button
+              aria-current={recipe && s.index === step ? 'step' : undefined}
+              disabled={!ready}
+              onClick={() => send({ type: 'recipe.setStep', stepIndex: s.index })}
+              className={`flex w-full gap-2 px-1 py-[2px] text-left text-[12px] disabled:opacity-50 ${s.index === step ? 'bg-cyan/8 text-fg' : 'text-fg-mute hover:text-fg-dim'}`}
+            >
+              <span className="font-mono text-[11px]">{(s.index + 1).toString().padStart(2, '0')}</span>
+              <span className="truncate">{s.instruction}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  )
+}
+
 export function ProjectionPanel() {
   const f = useApp((s) => s.frame)
   const cfg = useApp((s) => s.config)
   const send = useApp((s) => s.send)
-  const recipe = useApp((s) => s.recipe)
   const live = useApp((s) => s.providerKind === 'hardware')
   const p = f?.projector
   const previewOnly = live && !p?.connected
   const faces = useMemo(() => projectableSurfaces(cfg), [cfg])
   const cab = cfg.cabinets.find((c) => c.id === p?.surfaceId)
   const face = cab ? surfaceFace(cab, cfg) : null
-  const step = recipe?.stepIndex ?? 0
 
   return (
     <div>
       <ProjectorOutputControls faces={faces} />
+      <RecipeControls />
       <Section title="Rendered content" aside={<span className="font-mono text-[10.5px] text-fg-mute">door-rectified</span>}>
         <div className="border border-line">
           <ContentPreview surfaceId={p?.surfaceId ?? null} />
@@ -206,30 +247,6 @@ export function ProjectionPanel() {
             </Btn>
           ))}
         </div>
-      </Section>
-
-      <Section title={`Recipe · ${DEMO_RECIPE.title}`} aside={<span className="font-mono text-[11px] text-teal">{step + 1}/{DEMO_RECIPE.steps.length}</span>}>
-        <div className="mb-1.5 flex gap-1">
-          <Btn onClick={() => send({ type: 'recipe.setStep', stepIndex: step - 1 })} disabled={step === 0}>
-            ◂ Prev
-          </Btn>
-          <Btn onClick={() => send({ type: 'recipe.setStep', stepIndex: step + 1 })} disabled={step >= DEMO_RECIPE.steps.length - 1}>
-            Next ▸
-          </Btn>
-        </div>
-        <ol className="space-y-px">
-          {DEMO_RECIPE.steps.map((s) => (
-            <li key={s.index}>
-              <button
-                onClick={() => send({ type: 'recipe.setStep', stepIndex: s.index })}
-                className={`flex w-full gap-2 px-1 py-[2px] text-left text-[12px] ${s.index === step ? 'bg-cyan/8 text-fg' : 'text-fg-mute hover:text-fg-dim'}`}
-              >
-                <span className="font-mono text-[11px]">{(s.index + 1).toString().padStart(2, '0')}</span>
-                <span className="truncate">{s.instruction}</span>
-              </button>
-            </li>
-          ))}
-        </ol>
       </Section>
 
       <Section title="Test pattern" aside={<Prov p="CFG" />}>

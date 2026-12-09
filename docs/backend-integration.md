@@ -39,7 +39,7 @@ built-in full-body person detector. Without a valid floor map it sends detection
 reports degraded camera health. Click the floor markers in LIVE mode, then export the
 config for the next restart. `config.update` applies camera, calibration and tracker
 settings in memory. The detector is a baseline for upright, fully visible people.
-Pose, voice, recipe controls, projector actuation and Hue integration are future work.
+Pose, voice, projector actuation and Hue integration are future work.
 
 Run one Uvicorn worker so clients share one capture and receive the same inventory
 notifications. This service has no authentication and defaults to loopback. The Vite
@@ -77,7 +77,7 @@ JSON envelopes, `v: 1` (`src/contracts/protocol.ts`).
 | `telemetry`         | `frame: TelemetryFrame` (partial allowed) | one per vision frame, ~30 Hz |
 | `event`             | `event: SystemEvent`                      | coordinates, transitions, commands, errors |
 | `voice`             | `command: VoiceCommand`                   | after each utterance is handled |
-| `recipe`            | `progress: { recipeId, stepIndex }`       | |
+| `recipe`            | `progress: { recipeId, stepIndex, repeatId? }` | sent on connect and after recipe controls |
 | `inventory.changed` | —                                         | client re-reads `/api/inventory` |
 
 A minimal backend only needs to send `seq`, `t`, `detections`, `track` and `health` in
@@ -106,9 +106,16 @@ Minimal frame:
 ### Client → server
 
 `{ "v": 1, "type": "command", "command": ProviderCommand }`. Commands are `config.update`,
-`projection.testPattern`, `projection.pin`, `recipe.setStep`, `voice.utterance` (typed
-text injected after ASR), `lights.set`, and `selection.context` (the cabinets of the current
-recipe step, for the `taskHint` rule). `sim.*` commands are never sent to hardware.
+`projection.testPattern`, `projection.pin`, `recipe.setStep`, `recipe.next`,
+`recipe.previous`, `recipe.repeat`, `voice.utterance` (typed text injected after ASR),
+`lights.set`, and `selection.context` (the cabinets of the current recipe step, for
+the `taskHint` rule). `sim.*` commands are never sent to hardware.
+
+The LIVE backend keeps the active recipe step for the running server and broadcasts
+it to all dashboards. Reconnecting displays the current step. Restarting the server
+starts the bundled recipe from the first step. `recipe.setStep` takes a zero-based
+integer `stepIndex`. Next and Previous stop at the ends. Repeat keeps the current
+step and sends a new `repeatId` so the projector redraws it.
 
 ## Camera stream
 

@@ -13,6 +13,7 @@ export interface LocateCue {
 export interface ContentSpec {
   recipe: Recipe
   stepIndex: number
+  repeatId?: number
   surfaceLabel: string
   /** Physical size of the content rectangle, metres. */
   widthM: number

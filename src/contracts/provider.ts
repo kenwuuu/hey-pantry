@@ -27,6 +27,7 @@ export type ProviderCommand =
   | { type: 'projection.testPattern'; pattern: TestPattern }
   | { type: 'projection.pin'; surfaceId: string | null }
   | { type: 'recipe.setStep'; stepIndex: number }
+  | { type: 'recipe.next' | 'recipe.previous' | 'recipe.repeat' }
   | { type: 'voice.utterance'; transcript: string }
   | { type: 'lights.set'; on: boolean; brightness: number }
   /** Surfaces holding an ingredient of the current recipe step (for the `taskHint` rule). */

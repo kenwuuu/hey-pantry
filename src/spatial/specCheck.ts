@@ -3,7 +3,7 @@ import { buildCameraModel, inFrame, projectPoint } from './camera'
 import { overlappingCabinets, wallLength } from './layout'
 import { withinMountLimits } from './proximity'
 import { aimImageCenter, solveProjection } from './projector'
-import { canProject, doorOf, floorObstacles, projectableSurfaces } from './surfaces'
+import { canProject, doorOf, floorObstacleContains, floorObstacles, projectableSurfaces } from './surfaces'
 import { v3 } from './vec'
 
 /**
@@ -99,7 +99,7 @@ export function cameraCoverage(cfg: KitchenConfig): { full: number; partial: num
   let partial = 0
   for (let x = cell / 2; x < cfg.room.width; x += cell) {
     for (let y = cell / 2; y < cfg.room.depth; y += cell) {
-      if (obstacles.some((o) => x > o.min.x && x < o.max.x && y > o.min.y && y < o.max.y)) continue
+      if (obstacles.some((o) => floorObstacleContains(o, { x, y }))) continue
       n++
       const foot = projectPoint(cam, v3(x, y, 0))
       const head = projectPoint(cam, v3(x, y, cfg.occupant.heightM))

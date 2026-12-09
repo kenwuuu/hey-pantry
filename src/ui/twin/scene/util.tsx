@@ -3,7 +3,9 @@ import type { ReactNode } from 'react'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { Box3, Vec3 } from '../../../contracts/geometry'
+import type { CabinetSpec } from '../../../contracts/kitchen'
 import { toThree } from '../../../spatial/frames'
+import { cabinetFootprint } from '../../../spatial/surfaces'
 
 export const T = (p: Vec3) => new THREE.Vector3(...toThree(p))
 
@@ -11,6 +13,29 @@ export const T = (p: Vec3) => new THREE.Vector3(...toThree(p))
 export function boxTransform(b: Box3): { position: [number, number, number]; size: [number, number, number] } {
   const c = { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 }
   return { position: toThree(c), size: [b.max.x - b.min.x, b.max.z - b.min.z, b.max.y - b.min.y] }
+}
+
+/** Cabinet prism in world coordinates, or a box centred on the caller's mesh. */
+export function CabinetGeometry({ cabinet, roomWidth, box, angled, padding = 0 }: {
+  cabinet: CabinetSpec
+  roomWidth: number
+  box: ReturnType<typeof boxTransform>
+  angled: boolean
+  padding?: number
+}) {
+  const { position: [x, y, z], size: [w, h, d] } = box
+  const geometry = useMemo(() => {
+    if (!angled) return null
+    const shape = new THREE.Shape(cabinetFootprint(cabinet, roomWidth).map((p) => new THREE.Vector2(p.x, -p.y)))
+    const g = new THREE.ExtrudeGeometry(shape, { depth: cabinet.height, bevelEnabled: false, steps: 1 })
+    g.rotateX(-Math.PI / 2).translate(0, cabinet.elevation, 0)
+    if (padding) {
+      g.translate(-x, -y, -z).scale((w + padding) / w, (h + padding) / h, (d + padding) / d).translate(x, y, z)
+    }
+    return g
+  }, [cabinet, roomWidth, angled, padding, x, y, z, w, h, d])
+  useEffect(() => () => geometry?.dispose(), [geometry])
+  return geometry ? <primitive object={geometry} attach="geometry" /> : <boxGeometry args={[w + padding, h + padding, d + padding]} />
 }
 
 /** Static polyline in kitchen coordinates. */

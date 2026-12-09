@@ -35,6 +35,7 @@ npm run build
     - **Room**: width, depth and ceiling.
     - **Cabinets**:
       - placement and size;
+      - angled fronts for corner cabinets, defined by the two distances from the square corner to the diagonal door;
       - doors: count, slab/shaker/glass/open, gap, handle edge and keep-out;
       - finish colour and reflectance, gloss;
       - which doors get content, and an eye-level band.

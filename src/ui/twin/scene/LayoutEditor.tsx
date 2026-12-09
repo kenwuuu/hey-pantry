@@ -7,11 +7,11 @@ import type { Vec2, Vec3 } from '../../../contracts/geometry'
 import type { CabinetSpec, KitchenConfig } from '../../../contracts/kitchen'
 import { toThree } from '../../../spatial/frames'
 import { alongWall, overlappingCabinets, placeCabinet, placeDevice, placeElevation } from '../../../spatial/layout'
-import { cabinetBox } from '../../../spatial/surfaces'
+import { cabinetAngle, cabinetBox } from '../../../spatial/surfaces'
 import { v2, v3 } from '../../../spatial/vec'
 import { app, useApp } from '../../../state/store'
 import { C } from '../../common/theme'
-import { boxTransform } from './util'
+import { CabinetGeometry, boxTransform } from './util'
 
 /**
  * Drag-to-place editing for the twin. Rendered only in layout-edit mode: it
@@ -153,6 +153,7 @@ function CabinetHandle({ c, overlap, setReadout }: { c: CabinetSpec; overlap: bo
   const [hover, setHover] = useState(false)
   const drag = useDrag(setReadout)
   const t = boxTransform(cabinetBox(c, cfg))
+  const angled = !!cabinetAngle(c)
 
   const onDown = (e: ThreeEvent<PointerEvent>) =>
     drag.begin(e, (ev) => {
@@ -202,7 +203,7 @@ function CabinetHandle({ c, overlap, setReadout }: { c: CabinetSpec; overlap: bo
   const color = overlap ? C.amber : drag.active || hover ? C.cyan : focused ? C.fg : null
   return (
     <mesh
-      position={t.position}
+      position={angled ? [0, 0, 0] : t.position}
       onPointerDown={onDown}
       {...drag.bind}
       onPointerOver={(e) => {
@@ -217,7 +218,7 @@ function CabinetHandle({ c, overlap, setReadout }: { c: CabinetSpec; overlap: bo
         if (!drag.active) setReadout(null)
       }}
     >
-      <boxGeometry args={[t.size[0] + 0.012, t.size[1] + 0.012, t.size[2] + 0.012]} />
+      <CabinetGeometry cabinet={c} roomWidth={cfg.room.width} box={t} angled={angled} padding={0.012} />
       <meshBasicMaterial color={C.cyan} transparent opacity={drag.active ? 0.12 : hover ? 0.06 : 0} depthWrite={false} />
       {color && <Edges color={color} />}
     </mesh>

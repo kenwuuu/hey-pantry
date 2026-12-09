@@ -1,6 +1,7 @@
 import type { Vec2, Vec3 } from '../contracts/geometry'
 import type { CabinetSpec, KitchenConfig, WallId } from '../contracts/kitchen'
-import { cabinetBox } from './surfaces'
+import { footprintsOverlap } from './footprint'
+import { cabinetAngle, cabinetBox, cabinetFootprint } from './surfaces'
 import { clamp, v3 } from './vec'
 
 /**
@@ -102,10 +103,10 @@ export function placeDevice(cfg: KitchenConfig, p: Vec3, margin = 0.05): Vec3 {
   )
 }
 
-/** Cabinets whose boxes intersect another cabinet's (a few mm of contact is allowed). */
+/** Cabinets that intersect another cabinet (a few mm of contact is allowed). */
 export function overlappingCabinets(cfg: KitchenConfig): Set<string> {
   const eps = 0.005
-  const boxes = cfg.cabinets.map((c) => ({ id: c.id, b: cabinetBox(c, cfg) }))
+  const boxes = cfg.cabinets.map((c) => ({ c, b: cabinetBox(c, cfg), angle: cabinetAngle(c) }))
   const out = new Set<string>()
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -114,10 +115,13 @@ export function overlappingCabinets(cfg: KitchenConfig): Set<string> {
       if (
         a.min.x < b.max.x - eps && b.min.x < a.max.x - eps &&
         a.min.y < b.max.y - eps && b.min.y < a.max.y - eps &&
-        a.min.z < b.max.z - eps && b.min.z < a.max.z - eps
+        a.min.z < b.max.z - eps && b.min.z < a.max.z - eps &&
+        (!(boxes[i].angle || boxes[j].angle) || footprintsOverlap(
+          cabinetFootprint(boxes[i].c, cfg.room.width), cabinetFootprint(boxes[j].c, cfg.room.width), eps,
+        ))
       ) {
-        out.add(boxes[i].id)
-        out.add(boxes[j].id)
+        out.add(boxes[i].c.id)
+        out.add(boxes[j].c.id)
       }
     }
   }

@@ -5,13 +5,14 @@ import { checkSpec, surfaceOptics } from './specCheck'
 import { buildCameraModel, floorToImageHomography, inFrame, projectFloor, projectPoint } from './camera'
 import { applyHomography, estimateHomography, invert3, reprojectionRms } from './homography'
 import { aimAngles, aimImageCenter, frustumRay, projectorPose, solveProjection } from './projector'
+import { footprintEdges, segmentHitsPrism } from './footprint'
 import { computeProximity } from './proximity'
 import { overlappingCabinets, placeCabinet, placeDevice } from './layout'
 import { bestCandidate, comfortPenalty, withoutVisibilityRules } from './proximity'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import type { InventoryItem } from '../contracts/inventory'
 import { initialSelection, stepSelection } from './selection'
-import { constrainToWalkable, projectableSurfaces, surfaceFace } from './surfaces'
+import { cabinetBox, cabinetFootprint, constrainToWalkable, projectableSurfaces, surfaceFace } from './surfaces'
 import { dot3, norm3, sub3, v2, v3 } from './vec'
 
 const cfg = createDefaultKitchen()
@@ -76,6 +77,58 @@ describe('projector', () => {
     const c = applyHomography(sol.prewarp!, { x: 0.5, y: 0.5 })!
     expect(c.x).toBeCloseTo(640, 0)
     expect(c.y).toBeCloseTo(360, 0)
+  })
+})
+
+describe('angled cabinet fronts', () => {
+  const corner = {
+    ...cfg.cabinets[0], id: 'corner', offset: 0.8, width: 0.8, depth: 0.8, elevation: 0.1,
+    angledFront: { side: 'start' as const, runM: 0.3, riseM: 0.3 },
+  }
+
+  it('aims and warps projection onto the diagonal door with its measured width', () => {
+    const face = surfaceFace(corner, cfg)
+    expect(face.floorA).toEqual(v2(0.8, 0.5))
+    expect(face.floorB.x).toBeCloseTo(1.1)
+    expect(face.floorB.y).toBeCloseTo(0.8)
+    expect(face.width).toBeCloseTo(Math.hypot(0.3, 0.3))
+    expect(face.normal.x).toBeCloseTo(-Math.SQRT1_2)
+    expect(face.normal.y).toBeCloseTo(Math.SQRT1_2)
+    for (const vertex of face.content) expect(dot3(sub3(vertex, face.center), face.normal)).toBeCloseTo(0, 9)
+
+    const projector = { ...cfg.projector, position: v3(0.2, 1.9, 1.6) }
+    const { panDeg, tiltDeg } = aimImageCenter(projector, face.center)
+    const solution = solveProjection(projector, panDeg, tiltDeg, face, 250)
+    expect(solution.contentFits).toBe(true)
+    expect(applyHomography(solution.prewarp!, v2(0, 0))?.x).toBeCloseTo(solution.prewarpPixels![0].u)
+    expect(applyHomography(solution.prewarp!, v2(1, 1))?.y).toBeCloseTo(solution.prewarpPixels![2].v)
+  })
+
+  it('keeps a fully angled door oriented into the room on either side wall', () => {
+    const fullAngle = { side: 'end' as const, runM: corner.width, riseM: corner.depth }
+    for (const wall of ['left', 'right'] as const) {
+      const cabinet = { ...corner, wall, angledFront: fullAngle }
+      expect(cabinetFootprint(cabinet, cfg.room.width)).toHaveLength(3)
+      const face = surfaceFace(cabinet, cfg)
+      expect(face.normal.x).toBeCloseTo(wall === 'left' ? Math.SQRT1_2 : -Math.SQRT1_2)
+      expect(face.normal.y).toBeCloseTo(Math.SQRT1_2)
+    }
+  })
+
+  it('keeps the cutout clear for walking, overlapping cabinets and sightlines', () => {
+    const neighbour = { ...cfg.cabinets[0], id: 'nearby', wall: 'left' as const, offset: 0.69, width: 0.15, depth: 0.88, elevation: corner.elevation }
+    const room = { ...cfg, cabinets: [corner], appliances: [], countertops: [] }
+    const cutout = v2(0.85, 0.74)
+    expect(constrainToWalkable(cutout, room, 0.03)).toEqual(cutout)
+    const pushed = constrainToWalkable(v2(0.95, 0.57), room, 0.03)
+    expect((pushed.y - pushed.x + 0.3) / Math.SQRT2).toBeCloseTo(0.03)
+    expect(overlappingCabinets({ ...room, cabinets: [corner, neighbour] }).size).toBe(0)
+    expect(overlappingCabinets({ ...room, cabinets: [corner, { ...neighbour, offset: 0.35 }] }).size).toBe(2)
+
+    const edges = footprintEdges(cabinetFootprint(corner, cfg.room.width))
+    const box = cabinetBox(corner, cfg)
+    expect(segmentHitsPrism(v3(0.8, 0.74, 0.5), v3(0.88, 0.74, 0.5), edges, box, 0.001)).toBe(false)
+    expect(segmentHitsPrism(v3(0.85, 0.74, 0.5), v3(0.85, 0.3, 0.5), edges, box, 0.001)).toBe(true)
   })
 })
 

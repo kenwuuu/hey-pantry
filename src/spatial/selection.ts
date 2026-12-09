@@ -1,6 +1,8 @@
-import type { SelectionParams } from '../contracts/kitchen'
+import type { KitchenConfig, SelectionParams } from '../contracts/kitchen'
 import type { ProximityEntry, SelectionState } from '../contracts/telemetry'
+import { isMotorizedProjector, projectorCoverage } from './projector'
 import { bestCandidate } from './proximity'
+import type { SurfaceFace } from './surfaces'
 
 export interface SelectionTransition {
   from: string | null
@@ -19,6 +21,17 @@ export const initialSelection = (): SelectionState => ({
   pinnedId: null,
   highlightId: null,
 })
+
+/** Fixed coverage changes invalidate the destination even while tracking is lost. */
+export function restrictFixedSelection(selection: SelectionState, cfg: KitchenConfig, faces: SurfaceFace[]): SelectionState {
+  if (isMotorizedProjector(cfg.projector)) return selection
+  const coverage = projectorCoverage(cfg, faces)
+  const activeId = selection.activeId && coverage.get(selection.activeId)?.status === 'reachable' ? selection.activeId : null
+  const pinnedId = selection.pinnedId && coverage.get(selection.pinnedId)?.status === 'reachable' ? selection.pinnedId : null
+  const candidateId = selection.candidateId && coverage.get(selection.candidateId)?.status === 'reachable' ? selection.candidateId : null
+  if (activeId === selection.activeId && pinnedId === selection.pinnedId && candidateId === selection.candidateId) return selection
+  return { ...initialSelection(), activeId, pinnedId, candidateId, highlightId: selection.highlightId }
+}
 
 /**
  * Surface selector with hysteresis and dwell.

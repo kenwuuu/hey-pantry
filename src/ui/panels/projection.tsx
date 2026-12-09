@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { DEFAULT_PROJECTION_STYLE, RECIPE_ACCENTS, RECIPE_TEXT_SCALES, type ProjectionStyle } from '../../config/projectionStyle'
 import type { TestPattern } from '../../contracts/telemetry'
+import { fixedProjectorAim, isMotorizedProjector, projectorCoverage } from '../../spatial/projector'
 import { initialRasterQuad, rasterMappingFor, sameRasterResolution } from '../../spatial/rasterMapping'
 import { projectableSurfaces, surfaceFace, type SurfaceFace } from '../../spatial/surfaces'
 import { openProjectorWindow, outputCabinet, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
@@ -143,8 +144,11 @@ export function ProjectionPanel() {
   const send = useApp((s) => s.send)
   const live = useApp((s) => s.providerKind === 'hardware')
   const p = f?.projector
-  const previewOnly = live && !p?.connected
+  const motorized = isMotorizedProjector(cfg.projector)
+  const previewOnly = live && (!motorized || !p?.connected)
   const faces = useMemo(() => projectableSurfaces(cfg), [cfg])
+  const coverage = projectorCoverage(cfg, faces)
+  const fixedAim = fixedProjectorAim(cfg.projector)
   const cab = cfg.cabinets.find((c) => c.id === p?.surfaceId)
   const face = cab ? surfaceFace(cab, cfg) : null
 
@@ -166,7 +170,7 @@ export function ProjectionPanel() {
           )}
           <div className="flex-1" />
           <span className={previewOnly ? 'text-fg-mute' : p?.shutterOpen ? 'text-teal' : 'text-amber'}>
-            {previewOnly ? 'RASTER PREVIEW' : p?.shutterOpen ? '● ON AIR' : p?.slewing ? '◌ SLEWING' : '○ SHUTTER'}
+            {previewOnly ? 'RASTER PREVIEW' : p?.shutterOpen ? '● ON AIR' : motorized ? p?.slewing ? '◌ SLEWING' : '○ SHUTTER' : 'IDLE'}
           </span>
         </div>
       </Section>
@@ -183,15 +187,17 @@ export function ProjectionPanel() {
           ]}
         />
         <div className="mt-2" />
-        <Readout label="pan / tilt (encoder)" value={p ? `${fmt.n(p.panDeg, 2)}° / ${fmt.n(p.tiltDeg, 2)}°` : '—'} p="MEAS" />
-        <Readout label="pan / tilt (target)" value={p ? `${fmt.n(p.targetPanDeg, 2)}° / ${fmt.n(p.targetTiltDeg, 2)}°` : '—'} p="DER" />
-        <Readout label="slew error" value={p ? fmt.n(Math.hypot(p.targetPanDeg - p.panDeg, p.targetTiltDeg - p.tiltDeg), 2) : '—'} unit="°" p="DER" tone={p?.slewing ? 'warn' : undefined} />
+        {motorized ? <>
+          <Readout label="pan / tilt (encoder)" value={p ? `${fmt.n(p.panDeg, 2)}° / ${fmt.n(p.tiltDeg, 2)}°` : '—'} p="MEAS" />
+          <Readout label="pan / tilt (target)" value={p ? `${fmt.n(p.targetPanDeg, 2)}° / ${fmt.n(p.targetTiltDeg, 2)}°` : '—'} p="DER" />
+          <Readout label="slew error" value={p ? fmt.n(Math.hypot(p.targetPanDeg - p.panDeg, p.targetTiltDeg - p.tiltDeg), 2) : '—'} unit="°" p="DER" tone={p?.slewing ? 'warn' : undefined} />
+        </> : <Readout label="fixed pan / tilt" value={`${fmt.n(fixedAim.panDeg, 1)}° / ${fmt.n(fixedAim.tiltDeg, 1)}°`} p="CFG" />}
         <Readout label="raster width at door" value={p ? fmt.m(p.throwM / cfg.projector.throwRatio) : '—'} unit="m" p="DER" />
         <Readout label="incidence" value={fmt.n(f?.proximity.find((e) => e.surfaceId === p?.surfaceId)?.incidenceDeg, 1)} unit="°" p="DER" />
         <Readout label="ambient (Hue + daylight)" value={fmt.i(f?.health.hue.ambientLux)} unit="lx" p="DER" />
-        <Readout label="content fits raster" value={p ? (p.contentFits ? 'yes' : 'NO — clipped') : '—'} p="DER" tone={p && !p.contentFits ? 'bad' : undefined} />
+        <Readout label="content fits raster" value={p?.surfaceId ? (p.contentFits ? 'yes' : 'NO — clipped') : '—'} p="DER" tone={p?.surfaceId && !p.contentFits ? 'bad' : undefined} />
         <div className="mt-1 font-mono text-[10.5px] leading-snug text-fg-mute">
-          {cfg.projector.lumens} lm · throw ratio {cfg.projector.throwRatio} · {cfg.projector.resolution.width}×{cfg.projector.resolution.height} · slew {cfg.projector.slewRateDegPerSec}°/s. Contrast falls as the Hue group brightens.
+          {cfg.projector.lumens} lm · throw ratio {cfg.projector.throwRatio} · {cfg.projector.resolution.width}×{cfg.projector.resolution.height}{motorized ? ` · slew ${cfg.projector.slewRateDegPerSec}°/s` : ''}
         </div>
       </Section>
 
@@ -200,11 +206,13 @@ export function ProjectionPanel() {
           <Btn active={!f?.selection.pinnedId} onClick={() => send({ type: 'projection.pin', surfaceId: null })}>
             Follow
           </Btn>
-          {faces.map((x) => (
-            <Btn key={x.id} active={f?.selection.pinnedId === x.id} tone="warn" onClick={() => send({ type: 'projection.pin', surfaceId: x.id })}>
+          {faces.map((x) => {
+            const unavailable = !motorized && coverage.get(x.id)?.status !== 'reachable'
+            return <Btn key={x.id} active={f?.selection.pinnedId === x.id} tone="warn" disabled={unavailable}
+              title={unavailable ? 'Outside fixed projector coverage' : undefined} onClick={() => send({ type: 'projection.pin', surfaceId: x.id })}>
               ⌖ {x.label}
             </Btn>
-          ))}
+          })}
         </div>
       </Section>
 

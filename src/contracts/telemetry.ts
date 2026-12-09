@@ -78,7 +78,7 @@ export interface ProximityEntry {
   taskBonusM?: number
   eligible: boolean
   /** Why the surface was excluded, if it was. */
-  reason: 'ok' | 'too-far' | 'behind' | 'oblique-view' | 'oblique-throw' | 'not-facing' | 'occluded' | 'shadowed' | 'no-track'
+  reason: 'ok' | 'too-far' | 'behind' | 'oblique-view' | 'oblique-throw' | 'outside-raster' | 'unmapped' | 'not-facing' | 'occluded' | 'shadowed' | 'no-track'
 }
 
 export type SelectionPhase = 'idle' | 'holding' | 'dwell' | 'switching'

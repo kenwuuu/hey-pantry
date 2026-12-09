@@ -10,9 +10,9 @@ import type { InventoryRepository } from '../inventory/repository'
 import { findItem } from '../inventory/status'
 import { buildCameraModel, type CameraModel } from '../spatial/camera'
 import { estimateHomography } from '../spatial/homography'
-import { aimImageCenter, solveProjection } from '../spatial/projector'
+import { isMotorizedProjector, projectorCoverage, projectorTarget, solveProjection } from '../spatial/projector'
 import { computeProximity } from '../spatial/proximity'
-import { initialSelection, stepSelection } from '../spatial/selection'
+import { initialSelection, restrictFixedSelection, stepSelection } from '../spatial/selection'
 import { projectableSurfaces, type SurfaceFace } from '../spatial/surfaces'
 import { clamp, len2, len3, sub3, v2, v3, xy } from '../spatial/vec'
 import { parseUtterance } from '../voice/parser'
@@ -91,7 +91,7 @@ export class SimulationProvider implements DataProvider {
     this.l = listeners
     this.person = new SimPerson(v2(1.6, 1.6))
     this.applyConfig(config, true)
-    const a = aimImageCenter(config.projector, this.faces[0]?.center ?? v3(1, 0.3, 1.8))
+    const a = projectorTarget(config.projector, this.faces[0] ?? { center: v3(1, 0.3, 1.8) }, { panDeg: this.pan, tiltDeg: this.tilt })
     this.pan = a.panDeg
     this.tilt = a.tiltDeg
     this.lastReal = performance.now()
@@ -111,6 +111,9 @@ export class SimulationProvider implements DataProvider {
     switch (cmd.type) {
       case 'config.update':
         this.applyConfig(cmd.config, false, cmd.preview)
+        break
+      case 'projection.rasterMappings':
+        this.cfg = { ...this.cfg, rasterMappings: cmd.mappings }
         break
       case 'projection.testPattern':
         this.testPattern = cmd.pattern
@@ -246,7 +249,8 @@ export class SimulationProvider implements DataProvider {
       this.highlightUntil = 0
       this.selection = { ...this.selection, highlightId: null }
     }
-    const { state, transition } = stepSelection(this.selection, proximity, cfg.selection, dt)
+    const availableSelection = restrictFixedSelection(this.selection, cfg, this.faces)
+    const { state, transition } = stepSelection(availableSelection, proximity, cfg.selection, dt)
     this.selection = state
     if (transition) {
       this.emit('transition', 'info', 'selector', `Projection ${transition.from ?? '∅'} → ${transition.to}`, {
@@ -317,9 +321,14 @@ export class SimulationProvider implements DataProvider {
   private stepProjector(dt: number, health: HealthSample): ProjectorState {
     const cfg = this.cfg
     const connected = !this.faults.has('projector')
+    const motorized = isMotorizedProjector(cfg.projector)
     const face = this.faces.find((f) => f.id === this.selection.activeId) ?? null
-    const target = face ? aimImageCenter(cfg.projector, face.center) : { panDeg: this.pan, tiltDeg: this.tilt }
-    if (connected) {
+    const target = projectorTarget(cfg.projector, face, { panDeg: this.pan, tiltDeg: this.tilt })
+    if (!motorized) {
+      this.pan = target.panDeg
+      this.tilt = target.tiltDeg
+      this.settledAt = -Infinity
+    } else if (connected) {
       const maxStep = (cfg.projector.slewRateDegPerSec * dt) / 1000
       const dp = target.panDeg - this.pan
       const dtl = target.tiltDeg - this.tilt
@@ -333,9 +342,10 @@ export class SimulationProvider implements DataProvider {
         this.tilt = target.tiltDeg
       }
     }
-    const slewing = Math.hypot(target.panDeg - this.pan, target.tiltDeg - this.tilt) > 0.05
-    const shutterOpen = connected && !slewing && this.t - this.settledAt > 140 && !!face
-    const sol = face ? solveProjection(cfg.projector, this.pan, this.tilt, face, health.hue.ambientLux) : null
+    const slewing = motorized && Math.hypot(target.panDeg - this.pan, target.tiltDeg - this.tilt) > 0.05
+    const shutterOpen = connected && !!face && (!motorized || (!slewing && this.t - this.settledAt > 140))
+    const mapping = face && !motorized ? projectorCoverage(cfg, this.faces).get(face.id)?.mapping : undefined
+    const sol = face ? solveProjection(cfg.projector, this.pan, this.tilt, face, health.hue.ambientLux, mapping?.corners) : null
     if (sol && face && !slewing && sol.contentFits !== this.lastContentFits) {
       this.lastContentFits = sol.contentFits
       if (!sol.contentFits) this.emit('error', 'warn', 'projector', `Content on ${face.id} exceeds raster; clipped`, { surface: face.id })
@@ -422,8 +432,13 @@ export class SimulationProvider implements DataProvider {
   // ───────────────────────────────────────────── commands
 
   private pin(surfaceId: string | null, by: string) {
+    if (surfaceId && !isMotorizedProjector(this.cfg.projector) && projectorCoverage(this.cfg, this.faces).get(surfaceId)?.status !== 'reachable') {
+      this.emit('command', 'warn', 'selector', `${surfaceId} is outside fixed projector coverage`, { by, surface: surfaceId })
+      return false
+    }
     this.selection = { ...this.selection, pinnedId: surfaceId }
     this.emit('transition', 'info', 'selector', surfaceId ? `Projection pinned to ${surfaceId}` : 'Projection released to follow operator', { by, surface: surfaceId })
+    return true
   }
 
   private setStep(i: number, by: string, repeat = false) {
@@ -555,7 +570,7 @@ export class SimulationProvider implements DataProvider {
         const raw = String(intent.slots.surface)
         const id = raw === 'HERE' ? this.selection.activeId : this.faces.find((f) => f.id.toUpperCase() === raw)?.id ?? null
         if (!id) return { ok: false, action: 'none', detail: raw === 'HERE' ? 'No active surface' : `Unknown or non-projectable surface ${raw}` }
-        this.pin(id, 'voice')
+        if (!this.pin(id, 'voice')) return { ok: false, action: 'none', detail: `${id} is outside fixed projector coverage` }
         return { ok: true, action: `pin → ${id}` }
       }
       case 'projection.release':

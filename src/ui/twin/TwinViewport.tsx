@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import type { Vec2 } from '../../contracts/geometry'
 import type { KitchenConfig } from '../../contracts/kitchen'
 import { buildCameraModel } from '../../spatial/camera'
-import { projectorPose } from '../../spatial/projector'
+import { isMotorizedProjector, projectorPose, projectorTarget } from '../../spatial/projector'
 import { toThree } from '../../spatial/frames'
 import { v2, v3 } from '../../spatial/vec'
 import { app, useApp, type LayerId, type ViewPreset } from '../../state/store'
@@ -177,6 +177,7 @@ function SelectionBadge() {
   const sel = useApp((s) => s.frame?.selection ?? null)
   const proj = useApp((s) => s.frame?.projector ?? null)
   const dwellMs = useApp((s) => s.config.selection.dwellMs)
+  const motorized = useApp((s) => isMotorizedProjector(s.config.projector))
   if (!sel) return null
   return (
     <div className="pointer-events-auto min-w-[190px] rounded-[3px] border border-line-strong/80 bg-ink-900/85 px-3 py-2 backdrop-blur">
@@ -189,7 +190,7 @@ function SelectionBadge() {
         <span className="font-mono text-[20px] leading-tight text-cyan">{sel.activeId ?? '∅'}</span>
         {sel.pinnedId && <span className="font-mono text-[11px] text-amber">PINNED</span>}
         <div className="flex-1" />
-        <span className={`font-mono text-[11px] ${proj?.shutterOpen ? 'text-teal' : 'text-amber'}`}>{proj?.slewing ? 'SLEWING' : proj?.shutterOpen ? 'PROJECTING' : 'SHUTTER'}</span>
+        <span className={`font-mono text-[11px] ${proj?.shutterOpen ? 'text-teal' : 'text-amber'}`}>{proj?.slewing ? 'SLEWING' : proj?.shutterOpen ? 'PROJECTING' : motorized ? 'SHUTTER' : 'IDLE'}</span>
       </div>
       {sel.phase === 'dwell' && (
         <>
@@ -230,7 +231,8 @@ function Legend() {
 /** Eye and look-at point for the projector's current (measured) pan/tilt. */
 function projectorAim(cfg: KitchenConfig): { pos: THREE.Vector3; tgt: THREE.Vector3; fov: number } {
   const proj = app.get().frame?.projector
-  const pose = projectorPose(cfg.projector, proj?.panDeg ?? 0, proj?.tiltDeg ?? 45)
+  const aim = projectorTarget(cfg.projector, null, proj)
+  const pose = projectorPose(cfg.projector, aim.panDeg, aim.tiltDeg)
   const P = cfg.projector.position
   const reach = proj && proj.throwM > 0 ? proj.throwM : 2
   // sit just in front of the lens so the housing is not in frame
@@ -291,8 +293,7 @@ function ViewController() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.nonce, controls])
 
-  // Projector POV is a locked, live view: it rides the mount's measured pan/tilt,
-  // so it slews with the projector whenever the active surface changes.
+  // Projector POV stays at the configured fixed aim or follows motorized pan/tilt.
   const following = view.preset === 'projector'
   useEffect(() => {
     if (!controls) return

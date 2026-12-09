@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { isMotorizedProjector } from '../../spatial/projector'
 import { app, useApp, type ModuleId } from '../../state/store'
 import { Dot } from '../common/primitives'
 
@@ -79,6 +80,7 @@ function ProjectionLockCard() {
   const proj = useApp((s) => s.frame?.projector ?? null)
   const dist = useApp((s) => s.frame?.proximity.find((p) => p.surfaceId === s.frame?.selection.activeId)?.distanceM ?? NaN)
   const dwellMs = useApp((s) => s.config.selection.dwellMs)
+  const motorized = useApp((s) => isMotorizedProjector(s.config.projector))
   const state = !sel ? '—' : sel.pinnedId ? 'PINNED' : sel.phase === 'dwell' ? 'DWELL' : proj?.slewing ? 'SLEWING' : 'FOLLOWING'
   return (
     <div className="mx-3 mt-4 rounded-[3px] border border-line-strong bg-ink-850 px-3.5 py-3">
@@ -91,7 +93,7 @@ function ProjectionLockCard() {
         <span className="font-mono text-[24px] leading-none text-fg">{sel?.activeId ?? '∅'}</span>
         <span className="tnum font-mono text-[12px] text-fg-dim">{Number.isFinite(dist) ? `${dist.toFixed(2)} m` : ''}</span>
         <div className="flex-1" />
-        <span className="font-mono text-[11px] text-fg-mute">{proj?.shutterOpen ? 'ON AIR' : 'SHUTTER'}</span>
+        <span className="font-mono text-[11px] text-fg-mute">{proj?.shutterOpen ? 'ON AIR' : motorized ? 'SHUTTER' : 'IDLE'}</span>
       </div>
       <div className="mt-1 flex items-center gap-2 font-mono text-[10.5px] text-fg-mute">
         <span>{sel?.phase === 'dwell' ? `dwell → ${sel.candidateId} ${Math.round(sel.dwellMs)}/${dwellMs} ms` : `dwell ${dwellMs} ms · settled`}</span>

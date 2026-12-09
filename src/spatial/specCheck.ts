@@ -1,8 +1,7 @@
 import type { KitchenConfig, WallId } from '../contracts/kitchen'
 import { buildCameraModel, inFrame, projectPoint } from './camera'
 import { overlappingCabinets, wallLength } from './layout'
-import { withinMountLimits } from './proximity'
-import { aimImageCenter, solveProjection } from './projector'
+import { projectorCoverage, projectorTarget, solveProjection, type ProjectionCoverage } from './projector'
 import { canProject, doorOf, floorObstacleContains, floorObstacles, projectableSurfaces } from './surfaces'
 import { v3 } from './vec'
 
@@ -44,7 +43,8 @@ export interface SurfaceOptics {
   pxPerCm: number
   incidenceDeg: number
   inFocus: boolean
-  inMountLimits: boolean
+  coverage: ProjectionCoverage
+  mapped: boolean
   /** Projected illuminance and the resulting luminance of white content on this door. */
   projectedLux: number
   whiteNits: number
@@ -56,11 +56,14 @@ export interface SurfaceOptics {
 export function surfaceOptics(cfg: KitchenConfig): SurfaceOptics[] {
   const p = cfg.projector
   const env = cfg.environment
-  return projectableSurfaces(cfg).map((face) => {
+  const faces = projectableSurfaces(cfg)
+  const coverage = projectorCoverage(cfg, faces)
+  return faces.map((face) => {
     const cab = cfg.cabinets.find((c) => c.id === face.id)!
     const door = doorOf(cab)
-    const aim = aimImageCenter(p, face.center)
-    const sol = solveProjection(p, aim.panDeg, aim.tiltDeg, face, env.daylightLux)
+    const aim = projectorTarget(p, face)
+    const reach = coverage.get(face.id)!
+    const sol = solveProjection(p, aim.panDeg, aim.tiltDeg, face, env.daylightLux, reach.mapping?.corners)
     const imageW = sol.throwM / p.throwRatio
     const [near, far] = p.focusRangeM ?? [0, Infinity]
     const lightsOn = env.daylightLux + env.roomLightLux
@@ -76,7 +79,8 @@ export function surfaceOptics(cfg: KitchenConfig): SurfaceOptics[] {
       pxPerCm: sol.pxPerCm,
       incidenceDeg: sol.incidenceDeg,
       inFocus: sol.throwM >= near && sol.throwM <= far,
-      inMountLimits: withinMountLimits(cfg, face),
+      coverage: reach.status,
+      mapped: !!reach.mapping,
       projectedLux: sol.projectedLux,
       whiteNits: (sol.projectedLux * door.reflectance) / Math.PI,
       contrastLightsOn: (sol.projectedLux + lightsOn) / Math.max(1, lightsOn),
@@ -173,15 +177,21 @@ export function checkSpec(cfg: KitchenConfig, len: (m: number) => string): SpecI
     push('bad', 'projector', `Throw ratio ${p.throwRatio.toFixed(2)} is outside the lens zoom range ${p.zoomRange[0].toFixed(2)}–${p.zoomRange[1].toFixed(2)}`)
   const optics = surfaceOptics(cfg)
   for (const o of optics) {
-    if (!o.inMountLimits) push('bad', 'projector', `${o.label} is outside the pan/tilt limits`, o.id)
+    if (o.coverage === 'outside-raster' || o.coverage === 'unmapped') continue
+    if (o.coverage === 'mount-limit') push('bad', 'projector', `${o.label} is outside the pan/tilt limits`, o.id)
     if (!o.fits) push('warn', 'projector', `Image on ${o.label} is ${len(o.imageW)} wide at ${len(o.throwM)}, too small for its content area; lower the throw ratio or mount farther away`, o.id)
     if (!o.inFocus) push('warn', 'projector', `${o.label} is ${len(o.throwM)} away, outside the focus range`, o.id)
-    if (o.incidenceDeg > cfg.selection.maxIncidenceDeg) push('warn', 'projector', `${o.label} is hit at ${o.incidenceDeg.toFixed(0)}°, steeper than the ${cfg.selection.maxIncidenceDeg}° limit; it will never be selected`, o.id)
+    if (!o.mapped && o.incidenceDeg > cfg.selection.maxIncidenceDeg) push('warn', 'projector', `${o.label} is hit at ${o.incidenceDeg.toFixed(0)}°, steeper than the ${cfg.selection.maxIncidenceDeg}° limit; it will never be selected`, o.id)
     if (o.hotspot) push('warn', 'projector', `${o.label} is glossy and hit nearly head-on; expect a visible hotspot`, o.id)
+  }
+  const fixedOutside = optics.filter((o) => o.coverage === 'outside-raster' || o.coverage === 'unmapped')
+  if (fixedOutside.length) {
+    const detail = fixedOutside[0].coverage === 'unmapped' ? 'without saved projector corners' : 'outside the modeled fixed projector image'
+    push('warn', 'projector', `Fixed setup leaves ${fixedOutside.map((o) => o.label).join(', ')} ${detail}.`, fixedOutside.length === 1 ? fixedOutside[0].id : undefined)
   }
   // light and detail are about the projector as a whole: one line each, naming the doors
   const lightsOn = cfg.environment.daylightLux + cfg.environment.roomLightLux
-  const dim = optics.filter((o) => o.contrastLightsOn < MIN_CONTRAST)
+  const dim = optics.filter((o) => o.coverage === 'reachable' && o.contrastLightsOn < MIN_CONTRAST)
   if (dim.length) {
     // contrast = 1 + projected/ambient, so reaching MIN_CONTRAST needs projected ≥ (MIN_CONTRAST − 1)·ambient
     const need = Math.max(...dim.map((o) => (p.lumens * (MIN_CONTRAST - 1) * lightsOn) / Math.max(1e-6, o.projectedLux)))
@@ -193,7 +203,7 @@ export function checkSpec(cfg: KitchenConfig, len: (m: number) => string): SpecI
       dim.length === 1 ? dim[0].id : undefined,
     )
   }
-  const coarse = optics.filter((o) => o.fits && o.pxPerCm < MIN_PX_PER_CM)
+  const coarse = optics.filter((o) => o.coverage === 'reachable' && o.fits && o.pxPerCm < MIN_PX_PER_CM)
   if (coarse.length) push('warn', 'projector', `Small text will be hard to read on ${coarse.map((o) => `${o.label} (${o.pxPerCm.toFixed(1)} px/cm)`).join(', ')}; raise the throw ratio or projector resolution`)
 
   // ── camera

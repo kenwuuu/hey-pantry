@@ -87,6 +87,7 @@ export function Seg<T extends string | number>({
       {options.map((o) => (
         <button
           key={String(o.value)}
+          aria-pressed={o.value === value}
           title={o.title}
           onClick={() => onChange(o.value)}
           className={`rounded-[2px] transition-colors ${size === 'xs' ? 'px-2 py-[3px] text-[11.5px]' : 'px-2.5 py-1 text-[12.5px]'} ${

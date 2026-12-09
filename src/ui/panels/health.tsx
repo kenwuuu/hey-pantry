@@ -1,5 +1,6 @@
 import type { FaultId } from '../../contracts/provider'
 import type { LinkState } from '../../contracts/telemetry'
+import { isMotorizedProjector } from '../../spatial/projector'
 import { app, useApp } from '../../state/store'
 import { EventLog } from '../deck/EventLog'
 import { Btn, Dot, Prov, Readout, Section, Slider, Tiles } from '../common/primitives'
@@ -30,6 +31,7 @@ export function HealthPanel() {
   const caps = useApp((s) => s.providerKind === 'simulation')
   const send = useApp((s) => s.send)
   const cfg = useApp((s) => s.config)
+  const motorized = isMotorizedProjector(cfg.projector)
   const faults = useApp((s) => s.faults)
   const h = f?.health
   const toggle = (id: FaultId) => {
@@ -45,7 +47,9 @@ export function HealthPanel() {
           <>
             <LinkRow name="camera" state={h.camera.state} detail={`${fmt.i(h.camera.fps)} fps · ${fmt.n(h.camera.inferenceMs)} ms`} />
             <LinkRow name="tracker" state={f.track.status === 'confirmed' ? 'online' : f.track.status === 'lost' ? 'offline' : 'degraded'} detail={`${f.track.status}${f.track.id ? ` #${f.track.id}` : ''}`} />
-            <LinkRow name="projector" state={h.projector.state} detail={`${fmt.n(h.projector.panelTempC, 1)} °C · up ${fmt.i(h.projector.uptimeS)} s`} />
+            {caps || motorized ? (
+              <LinkRow name="projector" state={h.projector.state} detail={`${fmt.n(h.projector.panelTempC, 1)} °C · up ${fmt.i(h.projector.uptimeS)} s`} />
+            ) : <Readout label="projector" value="Fixed display" p="CFG" />}
             <LinkRow name="hue bridge" state={h.hue.state} detail={`rtt ${fmt.i(h.hue.bridgeRttMs)} ms`} />
           </>
         ) : (
@@ -92,7 +96,7 @@ export function HealthPanel() {
                 <Btn active={faults.includes(x.id)} tone="bad" onClick={() => toggle(x.id)} className="w-full text-left">
                   {faults.includes(x.id) ? '■' : '□'} {x.label}
                 </Btn>
-                <div className="mt-0.5 font-mono text-[10.5px] leading-snug text-fg-mute">{x.effect}</div>
+                <div className="mt-0.5 font-mono text-[10.5px] leading-snug text-fg-mute">{x.id === 'projector' && !motorized ? 'simulated projection goes dark' : x.effect}</div>
               </div>
             ))}
           </div>

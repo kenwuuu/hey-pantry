@@ -11,12 +11,14 @@ import { TimeSeries } from '../common/TimeSeries'
 import { C, fmt, surfaceColor } from '../common/theme'
 import { StageTitle } from './Stage'
 
-const REASON: Record<string, string> = {
+const REASON: Record<ProximityEntry['reason'], string> = {
   ok: 'eligible',
   'too-far': 'beyond max distance',
   behind: 'behind operator',
   'oblique-view': 'view angle too oblique',
   'oblique-throw': 'projector incidence / mount limit',
+  'outside-raster': 'outside the fixed projector image',
+  unmapped: 'no saved projector corners',
   'not-facing': 'operator turned away',
   occluded: 'sightline blocked',
   shadowed: 'in your own shadow',

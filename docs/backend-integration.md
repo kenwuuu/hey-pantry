@@ -215,7 +215,7 @@ Unit tests pin it down (`src/spatial/spatial.test.ts`, `src/sim/simulation.test.
      on each proximity entry, so the Proximity panel can explain the ranking.
 6. **Selection**: switch only when a candidate's score beats the active door by `hysteresisM`
    for `dwellMs`. A voice pin overrides selection.
-7. **Projection**: aim the mount so the *image centre* lands on the door centre. With a lens
+7. **Projection**: in Motorized mode, aim the mount so the *image centre* lands on the door centre. With a lens
    shift (`projector.lensOffset`), that means adding `atan(lensOffset · tv)` to the tilt, where
    `tv = (0.5 / throwRatio) · height / width` (`aimImageCenter` in `src/spatial/projector.ts`).
    Close the shutter while slewing, then
@@ -224,6 +224,11 @@ Unit tests pin it down (`src/spatial/spatial.test.ts`, `src/sim/simulation.test.
    (`contentInsets` in `src/spatial/surfaces.ts`) (homography: unit square →
    projected door corners, plus per-surface `surfaceWarps`).
 
+   In Fixed mode, the dashboard keeps one lens direction and uses saved cabinet
+   corners at the current resolution for coverage and warping. Before any corners
+   are saved, the modeled raster provides a setup preview. Live fixed projection
+   uses the browser's selector and display output, so a vision-only backend suffices.
+
 ## Kitchen config additions (all optional in older files)
 
 `normaliseConfig` in `src/config/defaultKitchen.ts` fills these in when they are missing.
@@ -231,6 +236,8 @@ Unit tests pin it down (`src/spatial/spatial.test.ts`, `src/sim/simulation.test.
 | Field | Meaning |
 |---|---|
 | `cabinets[].door` | Door details. See the next table. |
+| `projector.mountMode` | `fixed` by default. Set `motorized` to enable the pan/tilt model and motor telemetry. |
+| `projector.fixedAim` | `{ panDeg, tiltDeg }` for the stationary lens axis. Pan 0 faces the back wall and positive tilt points down. |
 | `projector.lensOffset` | Vertical lens shift as a fraction of half the image height. 0 = centred, 1 = the image's bottom edge is on the lens axis. |
 | `projector.zoomRange` | `[shortest, longest]` throw ratio of the zoom lens. |
 | `projector.focusRangeM` | `[near, far]` focus distance, in metres. |

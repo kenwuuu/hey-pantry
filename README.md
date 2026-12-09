@@ -44,7 +44,8 @@ npm run build
     - **Projector**:
       - lens position, or its drop below the ceiling;
       - throw ratio and zoom range, lens shift, resolution, lumens, focus range, margin;
-      - pan/tilt limits and slew.
+      - fixed mount by default, with a stationary lens direction for the 3D preview;
+      - motorized mode with pan/tilt limits and slew speed.
     - **Light, user**: daylight and ceiling-light lux, and the person's height and shoulder width.
   - **Checks** flags anything that will not work in the real room:
     - things past a wall end or above the ceiling, overlaps, uppers too close to the counter;
@@ -61,8 +62,8 @@ npm run build
   - Edits persist in the browser and can be exported from *09 Calibrate → File*.
   - Moving the simulated camera re-projects the floor markers. A real install must re-click
     them in *09 Calibrate → Floor map*.
-- **Views**: Iso / Top / Front / Side / Camera POV / Projector POV. Projector POV is locked
-  to the live mount and follows each slew. Use the toolbar to toggle layers: grid, annotations, camera FOV, coverage,
+- **Views**: Iso / Top / Front / Side / Camera POV / Projector POV. Projector POV shows
+  the stationary lens direction in Fixed mode and follows each slew in Motorized mode. Use the toolbar to toggle layers: grid, annotations, camera FOV, coverage,
   projector frustum, trail, selection zones, proximity, estimation error ε.
 - **Modules** (left rail): Twin · Vision · Proximity · Projection · Voice · Inventory ·
   Health · Kitchen · Calibrate. The right panel holds each module's telemetry and controls. Modules
@@ -116,16 +117,17 @@ to bring across the saved corner mappings.
 
 ## Calibrate a fixed projector
 
-1. Extend your desktop onto the projector. Set the projector's native resolution in
-   *08 Kitchen → Projector* and use the same display resolution on the computer.
+1. Extend your desktop onto the projector. In *08 Kitchen → Projector*, leave
+   **Mount type** set to **Fixed**, set the projector's native resolution, and use the
+   same display resolution on the computer.
 2. In *04 Projection → Projector output*, open the projector window, move it onto the
    projector display, then choose **Enter fullscreen** in that window.
 3. Pick a cabinet and choose **Edit corners**. Drag the grid into position, then
    fit each corner using the projector window or the dashboard raster. Edits save on
    release. Repeat for each cabinet you can reach from this projector position.
-4. Choose **Project recipe**. Select a fixed cabinet or enable **Follow cabinet
-   selection during playback**. The output stays black for a cabinet without saved
-   corners. **Blackout** clears the image while leaving the projector window open.
+4. Choose **Project recipe**. Select one mapped cabinet or enable **Follow cabinet
+   selection during playback** to switch between mapped cabinets without moving the
+   projector. **Blackout** clears the image while leaving the projector window open.
 5. Use **Previous**, **Repeat**, and **Next** in the **Recipe** panel, or pick an
    instruction from the list. In LIVE mode, all connected dashboards and their
    projector windows follow the backend's current step.

@@ -1,6 +1,7 @@
 import type { Mat3, Pixel, Quad, Vec3 } from '../contracts/geometry'
-import type { ProjectorSpec } from '../contracts/kitchen'
+import type { KitchenConfig, ProjectorAngles, ProjectorSpec, RasterMapping } from '../contracts/kitchen'
 import { rasterQuadHomography } from './homography'
+import { rasterMappingFor } from './rasterMapping'
 import type { SurfaceFace } from './surfaces'
 import { add3, cross3, deg, dot3, len3, norm3, rad, rayPlane, scale3, sub3, v3 } from './vec'
 
@@ -23,7 +24,26 @@ export interface ProjectorPose {
   oy: number
 }
 
-export function aimAngles(position: Vec3, target: Vec3): { panDeg: number; tiltDeg: number } {
+export const DEFAULT_FIXED_AIM: Readonly<ProjectorAngles> = { panDeg: -11, tiltDeg: 27 }
+
+export function isMotorizedProjector(spec: ProjectorSpec): boolean {
+  return spec.mountMode === 'motorized'
+}
+
+export function fixedProjectorAim(spec: ProjectorSpec): Readonly<ProjectorAngles> {
+  return spec.fixedAim ?? DEFAULT_FIXED_AIM
+}
+
+export function projectorTarget(
+  spec: ProjectorSpec,
+  face: Pick<SurfaceFace, 'center'> | null,
+  standby: ProjectorAngles = { panDeg: 0, tiltDeg: 45 },
+): Readonly<ProjectorAngles> {
+  if (!isMotorizedProjector(spec)) return fixedProjectorAim(spec)
+  return face ? aimImageCenter(spec, face.center) : standby
+}
+
+export function aimAngles(position: Vec3, target: Vec3): ProjectorAngles {
   const d = sub3(target, position)
   return { panDeg: deg(Math.atan2(d.x, -d.y)), tiltDeg: deg(Math.atan2(-d.z, Math.hypot(d.x, d.y))) }
 }
@@ -45,7 +65,7 @@ export function projectorPose(spec: ProjectorSpec, panDeg: number, tiltDeg: numb
  * Mount angles that put the image centre (not the lens axis) on `target`.
  * The shift is in the vertical plane of the axis, so it is a pure tilt offset.
  */
-export function aimImageCenter(spec: ProjectorSpec, target: Vec3): { panDeg: number; tiltDeg: number } {
+export function aimImageCenter(spec: ProjectorSpec, target: Vec3): ProjectorAngles {
   const a = aimAngles(spec.position, target)
   const th = 0.5 / spec.throwRatio
   const oy = (spec.lensOffset ?? 0) * ((th * spec.resolution.height) / spec.resolution.width)
@@ -64,6 +84,61 @@ export function worldToProjectorPixel(spec: ProjectorSpec, pose: ProjectorPose, 
   const sx = dot3(d, pose.right) / z / pose.th
   const sy = (dot3(d, pose.up) / z - pose.oy) / pose.tv
   return { u: ((sx + 1) / 2) * spec.resolution.width, v: ((1 - sy) / 2) * spec.resolution.height }
+}
+
+function contentPixels(spec: ProjectorSpec, pose: ProjectorPose, face: SurfaceFace): Quad<Pixel> | null {
+  const pixels = face.content.map((corner) => worldToProjectorPixel(spec, pose, corner))
+  return pixels.every((p) => p !== null) ? pixels as Quad<Pixel> : null
+}
+
+function fitsRaster(spec: ProjectorSpec, pixels: Quad<Pixel> | null): boolean {
+  const { width, height } = spec.resolution
+  return !!pixels && pixels.every((p) => p.u >= 0 && p.v >= 0 && p.u <= width && p.v <= height)
+}
+
+export type ProjectionCoverage = 'reachable' | 'mount-limit' | 'outside-raster' | 'unmapped'
+
+interface SurfaceCoverage {
+  status: ProjectionCoverage
+  mapping?: RasterMapping
+}
+
+const coverageCache = new WeakMap<KitchenConfig, WeakMap<SurfaceFace[], Map<string, SurfaceCoverage>>>()
+
+/** Saved maps at the current resolution define fixed coverage once calibration begins. */
+export function projectorCoverage(cfg: KitchenConfig, faces: SurfaceFace[]): ReadonlyMap<string, SurfaceCoverage> {
+  let byFaces = coverageCache.get(cfg)
+  if (!byFaces) coverageCache.set(cfg, (byFaces = new WeakMap()))
+  const cached = byFaces.get(faces)
+  if (cached) return cached
+
+  const spec = cfg.projector
+  const coverage = new Map<string, SurfaceCoverage>()
+  if (isMotorizedProjector(spec)) {
+    const [p0, p1] = spec.panLimitDeg
+    const [t0, t1] = spec.tiltLimitDeg
+    for (const face of faces) {
+      const { panDeg, tiltDeg } = aimImageCenter(spec, face.center)
+      const withinLimits = panDeg >= p0 && panDeg <= p1 && tiltDeg >= t0 && tiltDeg <= t1
+      coverage.set(face.id, { status: withinLimits ? 'reachable' : 'mount-limit' })
+    }
+  } else {
+    const mapped = faces.some((face) => rasterMappingFor(cfg, face.id))
+    const { panDeg, tiltDeg } = fixedProjectorAim(spec)
+    const pose = projectorPose(spec, panDeg, tiltDeg)
+    for (const face of faces) {
+      const mapping = rasterMappingFor(cfg, face.id)
+      if (mapping) coverage.set(face.id, { status: 'reachable', mapping })
+      else if (mapped) coverage.set(face.id, { status: 'unmapped' })
+      else {
+        const frontLit = dot3(sub3(spec.position, face.center), face.normal) > 0
+        const inside = frontLit && fitsRaster(spec, contentPixels(spec, pose, face))
+        coverage.set(face.id, { status: inside ? 'reachable' : 'outside-raster' })
+      }
+    }
+  }
+  byFaces.set(faces, coverage)
+  return coverage
 }
 
 function quadArea3(q: Quad<Vec3>): number {
@@ -105,6 +180,7 @@ export function solveProjection(
   tiltDeg: number,
   face: SurfaceFace,
   ambientLux: number,
+  mappedPixels?: Quad<Pixel>,
 ): ProjectionSolution {
   const pose = projectorPose(spec, panDeg, tiltDeg)
   const corners: [number, number][] = [
@@ -115,10 +191,8 @@ export function solveProjection(
   ]
   const hits = corners.map(([sx, sy]) => rayPlane(spec.position, frustumRay(pose, sx, sy), face.center, face.normal))
   const footprint = hits.every(Boolean) ? (hits as Quad<Vec3>) : null
-  const px = face.content.map((c) => worldToProjectorPixel(spec, pose, c))
-  const prewarpPixels = px.every(Boolean) ? (px as Quad<Pixel>) : null
-  const { width: W, height: H } = spec.resolution
-  const contentFits = !!prewarpPixels && prewarpPixels.every((p) => p.u >= 0 && p.v >= 0 && p.u <= W && p.v <= H)
+  const prewarpPixels = mappedPixels ?? contentPixels(spec, pose, face)
+  const contentFits = fitsRaster(spec, prewarpPixels)
   const prewarp = prewarpPixels ? rasterQuadHomography(prewarpPixels) : null
   const toProj = sub3(spec.position, face.center)
   const throwM = len3(toProj)

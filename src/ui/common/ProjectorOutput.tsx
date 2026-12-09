@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Pixel, Quad } from '../../contracts/geometry'
 import type { ProjectorSpec } from '../../contracts/kitchen'
 import { rasterQuadHomography } from '../../spatial/homography'
+import { isMotorizedProjector } from '../../spatial/projector'
 import { initialRasterQuad, isRasterQuad, rasterMappingFor, sameRasterResolution, translateRasterQuad } from '../../spatial/rasterMapping'
 import { canProject, surfaceFace } from '../../spatial/surfaces'
 import { clamp } from '../../spatial/vec'
@@ -117,7 +118,7 @@ export function ProjectorOutput() {
   const { mode, cabinetId, follow, draft } = useProjectorOutput()
   const cfg = useApp((s) => s.config)
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
-  const shutterClosed = useApp((s) => s.providerKind === 'hardware' && !!s.frame?.projector.connected &&
+  const shutterClosed = useApp((s) => isMotorizedProjector(s.config.projector) && s.providerKind === 'hardware' && !!s.frame?.projector.connected &&
     (s.frame.projector.slewing || !s.frame.projector.shutterOpen))
   const { resolution } = cfg.projector
   const calibrating = mode === 'calibrate'

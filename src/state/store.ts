@@ -155,6 +155,7 @@ export const app = {
   },
   setRasterMappings(rasterMappings: RasterMapping[]) {
     persistConfig({ ...useApp.getState().config, rasterMappings })
+    useApp.getState().send({ type: 'projection.rasterMappings', mappings: rasterMappings })
   },
   /** Live preview while dragging: updates what is drawn, without persisting or notifying the provider. */
   previewConfig(config: KitchenConfig) {

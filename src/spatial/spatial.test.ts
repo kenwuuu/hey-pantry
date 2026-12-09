@@ -4,7 +4,7 @@ import { fmtImperial, fmtMetric } from '../ui/common/units'
 import { checkSpec, surfaceOptics } from './specCheck'
 import { buildCameraModel, floorToImageHomography, inFrame, projectFloor, projectPoint } from './camera'
 import { applyHomography, estimateHomography, invert3, rasterQuadHomography, reprojectionRms } from './homography'
-import { aimAngles, aimImageCenter, frustumRay, projectorPose, solveProjection } from './projector'
+import { aimAngles, aimImageCenter, frustumRay, projectorCoverage, projectorPose, solveProjection } from './projector'
 import { footprintEdges, segmentHitsPrism } from './footprint'
 import { computeProximity } from './proximity'
 import { overlappingCabinets, placeCabinet, placeDevice } from './layout'
@@ -17,6 +17,7 @@ import { cabinetBox, cabinetFootprint, constrainToWalkable, projectableSurfaces,
 import { dot3, norm3, sub3, v2, v3 } from './vec'
 
 const cfg = createDefaultKitchen()
+cfg.projector.mountMode = 'motorized'
 const cam = buildCameraModel(cfg.camera)
 const faces = projectableSurfaces(cfg)
 
@@ -346,20 +347,41 @@ describe('kitchen spec', () => {
     expect(issues.some((i) => /washes out/.test(i.message) && /lm/.test(i.message))).toBe(true)
   })
 
-  it('the default kitchen only warns about contrast with all lights on', () => {
+  it('the motorized demo only warns about contrast with all lights on', () => {
     const issues = checkSpec(cfg, fmtMetric)
     expect(issues.filter((i) => i.level === 'bad')).toEqual([])
     expect(issues.map((i) => i.area)).toEqual(['projector'])
-    expect(surfaceOptics(cfg).every((o) => o.fits && o.inFocus && o.inMountLimits)).toBe(true)
+    expect(surfaceOptics(cfg).every((o) => o.fits && o.inFocus && o.coverage === 'reachable')).toBe(true)
+  })
+
+  it('uses one stationary footprint before calibration and saved corners after calibration', () => {
+    const fixed = createDefaultKitchen()
+    expect(fixed.projector.mountMode).toBe('fixed')
+    expect(projectorCoverage(fixed, faces).get('U3')?.status).toBe('reachable')
+    expect(projectorCoverage(fixed, faces).get('P1')?.status).toBe('outside-raster')
+    const resolution = fixed.projector.resolution
+    const corners = initialRasterQuad(resolution, 1)
+    const mapped = { ...fixed, rasterMappings: [{ surfaceId: 'P1', resolution, corners }] }
+    expect(projectorCoverage(mapped, faces).get('U3')?.status).toBe('unmapped')
+    expect(projectorCoverage(mapped, faces).get('P1')).toEqual({ status: 'reachable', mapping: mapped.rasterMappings[0] })
+    expect(surfaceOptics(mapped).find((o) => o.id === 'P1')?.fits).toBe(true)
+    const otherResolution = { ...mapped, projector: { ...mapped.projector, resolution: { width: 1920, height: 1080 } } }
+    expect(projectorCoverage(otherResolution, faces).get('P1')?.status).toBe('outside-raster')
   })
 
   it('older saved configs gain the new sections', () => {
     const old = structuredClone(cfg) as Partial<typeof cfg>
     delete old.environment
     delete old.occupant
+    delete old.projector?.mountMode
+    delete old.projector?.fixedAim
     const n = normaliseConfig(old)!
     expect(n.environment.roomLightLux).toBeGreaterThan(0)
     expect(n.occupant.heightM).toBeGreaterThan(1)
+    expect(n.projector.mountMode).toBe('fixed')
+    expect(n.projector.fixedAim).toEqual(createDefaultKitchen().projector.fixedAim)
+    expect(n.projector.slewRateDegPerSec).toBe(cfg.projector.slewRateDegPerSec)
+    expect(normaliseConfig(cfg)?.projector.mountMode).toBe('motorized')
     expect(normaliseConfig({ version: 2 })).toBeNull()
   })
 

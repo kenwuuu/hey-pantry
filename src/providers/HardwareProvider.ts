@@ -44,6 +44,11 @@ export class HardwareProvider implements DataProvider {
   send(command: ProviderCommand) {
     if (command.type.startsWith('sim.')) return
     if (command.type === 'config.update') this.deriver.setConfig(command.config)
+    if (command.type === 'projection.rasterMappings') {
+      this.deriver.setRasterMappings(command.mappings)
+      return
+    }
+    if (command.type === 'projection.pin' && this.deriver.pinFixedSurface(command.surfaceId)) return
     if (command.type === 'selection.context') this.deriver.setTaskSurfaces(command.taskSurfaceIds)
     const msg: ClientMessage = { v: 1, type: 'command', command }
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
@@ -89,7 +94,7 @@ export class HardwareProvider implements DataProvider {
     switch (msg.type) {
       case 'hello':
         this.local('system', `Backend ${msg.backend} (protocol v${msg.v})`)
-        if (msg.config) this.deriver.setConfig(msg.config)
+        if (msg.config) this.deriver.setBackendConfig(msg.config)
         break
       case 'telemetry':
         this.l.frame(this.deriver.complete(msg.frame))

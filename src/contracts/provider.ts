@@ -1,6 +1,6 @@
 import type { SystemEvent } from './events'
 import type { Vec2 } from './geometry'
-import type { KitchenConfig } from './kitchen'
+import type { KitchenConfig, RasterMapping } from './kitchen'
 import type { Recipe, RecipeProgress } from './recipe'
 import type { TelemetryFrame, TestPattern } from './telemetry'
 import type { VoiceCommand } from './voice'
@@ -24,6 +24,8 @@ export type FaultId = 'camera' | 'projector' | 'hue' | 'inference-overload'
 export type ProviderCommand =
   /** `preview`: an in-progress edit (e.g. mid-drag); apply it but do not log or persist it. */
   | { type: 'config.update'; config: KitchenConfig; preview?: boolean }
+  /** Local projector calibration, used for fixed coverage without a backend update. */
+  | { type: 'projection.rasterMappings'; mappings: RasterMapping[] }
   | { type: 'projection.testPattern'; pattern: TestPattern }
   | { type: 'projection.pin'; surfaceId: string | null }
   | { type: 'recipe.setStep'; stepIndex: number }

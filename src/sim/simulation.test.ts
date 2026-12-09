@@ -1,15 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultKitchen } from '../config/defaultKitchen'
 import type { SystemEvent } from '../contracts/events'
+import type { KitchenConfig } from '../contracts/kitchen'
 import type { ProviderListeners } from '../contracts/provider'
 import type { RecipeProgress } from '../contracts/recipe'
 import type { TelemetryFrame } from '../contracts/telemetry'
 import type { VoiceCommand } from '../contracts/voice'
 import { LocalInventoryRepository } from '../inventory/repository'
+import { FrameDeriver } from '../providers/derive'
+import { initialRasterQuad } from '../spatial/rasterMapping'
 import { parseUtterance } from '../voice/parser'
 import { SimulationProvider } from './SimulationProvider'
 
-function harness() {
+const demoConfig = createDefaultKitchen()
+demoConfig.projector.mountMode = 'motorized'
+
+function harness(config: KitchenConfig = demoConfig) {
   const frames: TelemetryFrame[] = []
   const events: SystemEvent[] = []
   const voice: VoiceCommand[] = []
@@ -25,7 +31,7 @@ function harness() {
   }
   const repo = new LocalInventoryRepository()
   const sim = new SimulationProvider(repo)
-  sim.start(createDefaultKitchen(), l)
+  sim.start(config, l)
   const last = () => frames[frames.length - 1]
   return { sim, frames, events, voice, recipes, repo, last, invChanged: () => invChanged }
 }
@@ -62,6 +68,51 @@ describe('simulation pipeline', () => {
     expect(trans.some((e) => e.data?.to === 'U2')).toBe(true)
     // the shutter was closed while the mount slewed between surfaces
     expect(h.frames.some((x) => x.projector.slewing && !x.projector.shutterOpen)).toBe(true)
+    h.sim.stop()
+  })
+
+  it('turns off movement and the shutter delay when switching to fixed projection', () => {
+    const h = harness()
+    h.sim.send({ type: 'projection.pin', surfaceId: 'P1' })
+    vi.advanceTimersByTime(150)
+    expect(h.last().projector.slewing).toBe(true)
+
+    const fixed = createDefaultKitchen()
+    const resolution = fixed.projector.resolution
+    const corners = initialRasterQuad(resolution, 1)
+    fixed.rasterMappings = ['P1', 'U3'].map((surfaceId) => ({ surfaceId, resolution, corners }))
+    h.sim.send({ type: 'config.update', config: fixed })
+    vi.advanceTimersByTime(35)
+    expect(h.last().projector).toMatchObject({ ...fixed.projector.fixedAim, surfaceId: 'P1', slewing: false, shutterOpen: true, prewarpPixels: corners })
+    h.sim.send({ type: 'projection.pin', surfaceId: 'U3' })
+    vi.advanceTimersByTime(35)
+    expect(h.last().projector).toMatchObject({ ...fixed.projector.fixedAim, surfaceId: 'U3', slewing: false, shutterOpen: true })
+
+    h.sim.send({ type: 'projection.rasterMappings', mappings: fixed.rasterMappings.slice(0, 1) })
+    vi.advanceTimersByTime(35)
+    expect(h.last().selection.pinnedId).toBeNull()
+    expect(h.last().projector.surfaceId).not.toBe('U3')
+    h.sim.stop()
+  })
+
+  it('derives live fixed projection from saved corners even with stale motor telemetry', () => {
+    const h = harness()
+    h.sim.send({ type: 'projection.pin', surfaceId: 'P1' })
+    vi.advanceTimersByTime(150)
+    const motorFrame = h.last()
+    expect(motorFrame.projector.slewing).toBe(true)
+
+    const deriver = new FrameDeriver()
+    const fixed = createDefaultKitchen()
+    const resolution = fixed.projector.resolution
+    const corners = initialRasterQuad(resolution, 1)
+    deriver.setConfig(fixed)
+    deriver.setRasterMappings([{ surfaceId: 'U3', resolution, corners }])
+    deriver.pinFixedSurface('U3')
+    const frame = deriver.complete(motorFrame)
+    expect(frame.selection.activeId).toBe('U3')
+    expect(frame.projector).toMatchObject({ ...fixed.projector.fixedAim, surfaceId: 'U3', slewing: false, shutterOpen: true, prewarpPixels: corners })
+    expect(frame.proximity.find((p) => p.surfaceId === 'P1')?.reason).toBe('unmapped')
     h.sim.stop()
   })
 

@@ -1,5 +1,6 @@
 import type { FloorCalibrationPoint, KitchenConfig } from '../contracts/kitchen'
 import { buildCameraModel, projectFloor } from '../spatial/camera'
+import { DEFAULT_FIXED_AIM, isMotorizedProjector } from '../spatial/projector'
 import { normaliseRasterMappings } from '../spatial/rasterMapping'
 import { cabinetAngle } from '../spatial/surfaces'
 
@@ -67,6 +68,8 @@ const base: Omit<KitchenConfig, 'floorCalibration'> = {
   projector: {
     id: 'proj0',
     position: { x: 2.05, y: 1.85, z: 2.55 },
+    mountMode: 'fixed',
+    fixedAim: { ...DEFAULT_FIXED_AIM },
     throwRatio: 1.4,
     resolution: { width: 1280, height: 720 },
     lumens: 1000,
@@ -122,8 +125,15 @@ export function normaliseConfig(raw: unknown): KitchenConfig | null {
   const cfg = raw as KitchenConfig
   if (!cfg || cfg.version !== 1 || !Array.isArray(cfg.cabinets) || !cfg.camera || !cfg.projector || !Array.isArray(cfg.floorCalibration)) return null
   const def = createDefaultKitchen()
+  const aim = cfg.projector.fixedAim
   return {
     ...cfg,
+    projector: {
+      ...def.projector,
+      ...cfg.projector,
+      mountMode: isMotorizedProjector(cfg.projector) ? 'motorized' : 'fixed',
+      fixedAim: aim && Number.isFinite(aim.panDeg) && Number.isFinite(aim.tiltDeg) ? aim : def.projector.fixedAim,
+    },
     cabinets: cfg.cabinets.map((c) => c.angledFront ? { ...c, angledFront: cabinetAngle(c) } : c),
     appliances: cfg.appliances ?? [],
     countertops: cfg.countertops ?? [],

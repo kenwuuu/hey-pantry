@@ -2,7 +2,7 @@ import type { Box3, Vec2, Vec3 } from '../contracts/geometry'
 import type { KitchenConfig } from '../contracts/kitchen'
 import type { ProximityEntry } from '../contracts/telemetry'
 import { footprintEdges, segmentHitsPrism, type FootprintEdge } from './footprint'
-import { aimImageCenter } from './projector'
+import { projectorCoverage } from './projector'
 import { applianceBox, cabinetAngle, cabinetBox, cabinetFootprint, countertopBox, type SurfaceFace } from './surfaces'
 import { add3, closestOnSegment, deg, dist2, dot3, len3, lerp3, norm3, scale3, sub3, v3 } from './vec'
 
@@ -10,13 +10,6 @@ import { add3, closestOnSegment, deg, dist2, dot3, len3, lerp3, norm3, scale3, s
 export function incidenceDeg(cfg: KitchenConfig, face: SurfaceFace): number {
   const toProj = norm3(sub3(cfg.projector.position, face.center))
   return deg(Math.acos(Math.min(1, Math.max(-1, dot3(toProj, face.normal)))))
-}
-
-export function withinMountLimits(cfg: KitchenConfig, face: SurfaceFace): boolean {
-  const { panDeg, tiltDeg } = aimImageCenter(cfg.projector, face.center)
-  const [p0, p1] = cfg.projector.panLimitDeg
-  const [t0, t1] = cfg.projector.tiltLimitDeg
-  return panDeg >= p0 && panDeg <= p1 && tiltDeg >= t0 && tiltDeg <= t1
 }
 
 /** Eye height as a fraction of standing height (anthropometric average). */
@@ -41,7 +34,6 @@ interface Scene {
   occluders: { id: string; box: Box3; edges?: FootprintEdge[] }[]
   samples: Map<string, Vec3[]>
   incidence: Map<string, number>
-  mountOk: Map<string, boolean>
 }
 
 // static geometry per (config, faces); the zone map calls computeProximity thousands of times per config
@@ -67,7 +59,6 @@ function sceneOf(cfg: KitchenConfig, faces: SurfaceFace[]): Scene {
     ],
     samples: new Map(faces.map((f) => [f.id, contentSamples(f)])),
     incidence: new Map(faces.map((f) => [f.id, incidenceDeg(cfg, f)])),
-    mountOk: new Map(faces.map((f) => [f.id, withinMountLimits(cfg, f)])),
   }
   byFaces.set(faces, s)
   return s
@@ -184,14 +175,17 @@ export function computeProximity(
   const occPen = sel.occlusionPenaltyM ?? 0.6
   const task = sel.taskHint ? new Set(ctx.taskSurfaceIds ?? []) : null
   const scene = sceneOf(cfg, faces)
+  const coverage = projectorCoverage(cfg, faces)
   const bodyH = cfg.occupant?.heightM ?? 1.72
   const bodyR = (cfg.occupant?.shoulderWidthM ?? 0.4) / 2
   const eyeZ = bodyH * EYE_HEIGHT_RATIO
 
   return faces.map((f) => {
     const inc = scene.incidence.get(f.id) ?? incidenceDeg(cfg, f)
+    const reach = coverage.get(f.id)
+    const unavailable = reach?.status === 'outside-raster' || reach?.status === 'unmapped' ? reach.status : null
     if (!p) {
-      return { surfaceId: f.id, distanceM: NaN, closest: f.floorA, viewAngleDeg: NaN, incidenceDeg: inc, gazeAngleDeg: NaN, scoreM: NaN, eligible: false, reason: 'no-track' }
+      return { surfaceId: f.id, distanceM: NaN, closest: f.floorA, viewAngleDeg: NaN, incidenceDeg: inc, gazeAngleDeg: NaN, scoreM: NaN, eligible: false, reason: unavailable ?? 'no-track' }
     }
     const closest = closestOnSegment(p, f.floorA, f.floorB)
     const distanceM = dist2(p, closest)
@@ -223,11 +217,12 @@ export function computeProximity(
     }
 
     let reason: ProximityEntry['reason'] = 'ok'
-    if (facing <= 0) reason = 'behind'
+    if (unavailable) reason = unavailable
+    else if (facing <= 0) reason = 'behind'
     else if (rankDist > maxDistanceM) reason = 'too-far'
     else if (viewAngleDeg > maxViewAngleDeg) reason = 'oblique-view'
     else if (canExclude && gazeAngleDeg > maxGaze) reason = 'not-facing'
-    else if (inc > maxIncidenceDeg || !(scene.mountOk.get(f.id) ?? withinMountLimits(cfg, f))) reason = 'oblique-throw'
+    else if (reach?.status === 'mount-limit' || (!reach?.mapping && inc > maxIncidenceDeg)) reason = 'oblique-throw'
 
     // ray tests only for surfaces still in the running: they cost far more than the rest
     const samples = scene.samples.get(f.id) ?? [cc]

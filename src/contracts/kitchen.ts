@@ -107,17 +107,27 @@ export interface CameraSpec {
   model: string
 }
 
-/** Ceiling projector on a motorised pan/tilt mount. */
+export type ProjectorMountMode = 'fixed' | 'motorized'
+
+export interface ProjectorAngles {
+  panDeg: number
+  tiltDeg: number
+}
+
 export interface ProjectorSpec {
   id: string
   position: Vec3
+  /** Omitted in older configurations, which default to fixed. */
+  mountMode?: ProjectorMountMode
+  /** Stationary lens direction used in fixed mode. */
+  fixedAim?: ProjectorAngles
   /** Throw ratio = throw distance / image width. */
   throwRatio: number
   resolution: { width: number; height: number }
   lumens: number
   /** Mount slew rate, degrees per second. */
   slewRateDegPerSec: number
-  /** Pan/tilt mechanical limits, degrees. Pan 0 = +Y facing away from back wall... see spatial/projector.ts. */
+  /** Pan/tilt mechanical limits, degrees. Pan 0 faces the back wall (−Y). */
   panLimitDeg: [number, number]
   tiltLimitDeg: [number, number]
   /**
@@ -167,7 +177,7 @@ export interface SurfaceWarp {
 }
 
 export interface SelectionParams {
-  /** Candidate must stay best for this long before the projector moves. */
+  /** Candidate must stay best for this long before projection switches surfaces. */
   dwellMs: number
   /** Candidate must be closer than the current surface by at least this margin. */
   hysteresisM: number

@@ -13,6 +13,7 @@ import type {
 } from '../../contracts/kitchen'
 import { buildCameraModel } from '../../spatial/camera'
 import { wallLength } from '../../spatial/layout'
+import { fixedProjectorAim, isMotorizedProjector } from '../../spatial/projector'
 import { cameraCoverage, checkSpec, surfaceOptics, type IssueArea, type SpecIssue } from '../../spatial/specCheck'
 import { cabinetAngle, cabinetFrontWidth, canProject, doorOf, surfaceFace } from '../../spatial/surfaces'
 import { deg } from '../../spatial/vec'
@@ -65,7 +66,14 @@ let burst: { before: KitchenConfig; timer: number } | null = null
 
 function useSpec() {
   const cfg = useApp((s) => s.config)
-  const set = (next: KitchenConfig) => {
+  const set = (next: KitchenConfig, commitImmediately = false) => {
+    if (commitImmediately) {
+      const before = burst?.before ?? app.get().config
+      if (burst) window.clearTimeout(burst.timer)
+      burst = null
+      app.commitLayout(next, before)
+      return
+    }
     if (!burst) burst = { before: app.get().config, timer: 0 }
     window.clearTimeout(burst.timer)
     app.previewConfig(next)
@@ -281,7 +289,7 @@ function ChecksTab({ issues, onJump }: { issues: SpecIssue[]; onJump: (i: SpecIs
           items={[
             { label: 'errors', value: bad.length, tone: bad.length ? 'bad' : 'ok' },
             { label: 'warnings', value: warn.length, tone: warn.length ? 'warn' : 'ok' },
-            { label: 'surfaces', value: `${optics.filter((o) => o.fits && o.inMountLimits).length}/${optics.length}`, title: 'Projectable doors the projector can fully cover' },
+            { label: 'surfaces', value: `${optics.filter((o) => o.fits && o.coverage === 'reachable').length}/${optics.length}`, title: 'Projectable doors the projector can fully cover' },
           ]}
         />
         <div className="mt-2">
@@ -781,17 +789,37 @@ function ProjectorTab() {
   const L = useLen()
   const p = cfg.projector
   const setP = (patch: Partial<typeof p>) => set({ ...cfg, projector: { ...p, ...patch } })
+  const motorized = isMotorizedProjector(p)
+  const fixedAim = fixedProjectorAim(p)
   const optics = useMemo(() => surfaceOptics(cfg), [cfg])
   const zoom = p.zoomRange ?? [p.throwRatio, p.throwRatio]
   const focus = p.focusRangeM ?? [0.5, 10]
   const res = `${p.resolution.width}x${p.resolution.height}`
   return (
     <>
+      <Section title="Projector mount" aside={<Prov p="CFG" />}>
+        <div role="group" aria-label="Mount type">
+          <SegRow label="Mount type" value={motorized ? 'motorized' : 'fixed'}
+            options={[{ value: 'fixed', label: 'Fixed' }, { value: 'motorized', label: 'Motorized' }]}
+            onChange={(mountMode) => {
+              if (mountMode !== p.mountMode) set({ ...cfg, projector: { ...p, mountMode } }, true)
+            }} />
+        </div>
+        {!motorized && <>
+          <Note>Set the lens direction for the 3D preview. In Projection, save corners for each cabinet you want to use from this position.</Note>
+          <Row label="Fixed pan" hint="0° faces the back wall. Positive turns right." unit="°">
+            <NumInput value={fixedAim.panDeg} min={-180} max={180} step={1} digits={0} onChange={(v) => setP({ fixedAim: { ...fixedAim, panDeg: v } })} />
+          </Row>
+          <Row label="Fixed tilt" hint="0° is level. Positive tilts down." unit="°">
+            <NumInput value={fixedAim.tiltDeg} min={-89} max={89} step={1} digits={0} onChange={(v) => setP({ fixedAim: { ...fixedAim, tiltDeg: v } })} />
+          </Row>
+        </>}
+      </Section>
       <Section title={`Projector · ${p.id}`} aside={<Prov p="CFG" />}>
         <Sub>lens position</Sub>
         <LenRow L={L} label="Along back wall (x)" value={p.position.x} max={cfg.room.width} onChange={(v) => setP({ position: { ...p.position, x: v } })} />
         <LenRow L={L} label="Out from back wall (y)" value={p.position.y} max={cfg.room.depth} onChange={(v) => setP({ position: { ...p.position, y: v } })} />
-        <LenRow L={L} label="Lens height" hint="Floor to the centre of the lens. The pan/tilt pivots about the lens." value={p.position.z} max={cfg.room.height} onChange={(v) => setP({ position: { ...p.position, z: v } })} />
+        <LenRow L={L} label="Lens height" hint="Floor to the centre of the lens." value={p.position.z} max={cfg.room.height} onChange={(v) => setP({ position: { ...p.position, z: v } })} />
         <LenRow
           L={L}
           label="… or below ceiling"
@@ -832,7 +860,7 @@ function ProjectorTab() {
           <NumInput value={cfg.surfaceMargin * 100} min={0} max={25} step={1} digits={0} onChange={(v) => set({ ...cfg, surfaceMargin: v / 100 })} />
         </Row>
       </Section>
-      <Section title="Projector · pan/tilt mount" aside={<Prov p="CFG" />}>
+      {motorized && <Section title="Projector · pan/tilt limits" aside={<Prov p="CFG" />}>
         <Row label="Pan from" hint="0° faces the back wall; + turns toward +x (right)." unit="°">
           <NumInput value={p.panLimitDeg[0]} min={-360} max={p.panLimitDeg[1]} step={5} digits={0} onChange={(v) => setP({ panLimitDeg: [v, p.panLimitDeg[1]] })} />
         </Row>
@@ -848,7 +876,7 @@ function ProjectorTab() {
         <Row label="Slew speed" unit="°/s">
           <NumInput value={p.slewRateDegPerSec} min={5} max={720} step={5} digits={0} onChange={(v) => setP({ slewRateDegPerSec: v })} />
         </Row>
-      </Section>
+      </Section>}
       <Section title="Projector → each door" aside={<Prov p="DER" />}>
         <div className="grid grid-cols-[34px_1fr_1fr_1fr_1fr] gap-x-2 font-mono text-[11px]">
           <span className="text-fg-mute">door</span>
@@ -857,7 +885,7 @@ function ProjectorTab() {
           <span className="text-right text-fg-mute">px/cm</span>
           <span className="text-right text-fg-mute" title="contrast with the room lights fully on">contrast</span>
           {optics.map((o) => {
-            const off = !o.fits || !o.inMountLimits || !o.inFocus
+            const off = !o.fits || o.coverage !== 'reachable' || !o.inFocus
             return (
               <div key={o.id} className="contents">
                 <span className={off ? 'text-amber' : 'text-cyan'}>{o.label}</span>
@@ -869,7 +897,7 @@ function ProjectorTab() {
             )
           })}
         </div>
-        <Note>Image width is the full raster at that distance; it must cover the door's content area, which the content is pre-warped into. Amber: does not fit, out of focus or out of the mount's reach.</Note>
+        <Note>{motorized ? 'Amber marks doors that are clipped, out of focus, or beyond the mount limits.' : 'Amber marks doors outside fixed coverage or focus range. Saved corners set the coverage once you start mapping.'}</Note>
       </Section>
     </>
   )

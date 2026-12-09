@@ -15,9 +15,32 @@ interface OutputState {
   popup: Window | null
 }
 
+const OUTPUT_KEY = 'heypantry.projectorOutput.v1'
+function savedOutput(): Pick<OutputState, 'mode' | 'cabinetId' | 'follow'> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(OUTPUT_KEY) ?? '{}')
+    return {
+      mode: saved?.mode === 'project' || saved?.mode === 'blackout' ? saved.mode : null,
+      cabinetId: typeof saved?.cabinetId === 'string' ? saved.cabinetId : null,
+      follow: saved?.follow === true,
+    }
+  } catch {
+    return { mode: null, cabinetId: null, follow: false }
+  }
+}
+
 export const useProjectorOutput = create<OutputState>()(() => ({
-  mode: null, cabinetId: null, follow: false, draft: null, popup: null,
+  ...savedOutput(), draft: null, popup: null,
 }))
+
+useProjectorOutput.subscribe(({ cabinetId, follow, mode }, previous) => {
+  if (cabinetId === previous.cabinetId && follow === previous.follow && mode === previous.mode) return
+  try {
+    localStorage.setItem(OUTPUT_KEY, JSON.stringify({ cabinetId, follow, mode }))
+  } catch {
+    // The current window can still be controlled without browser storage.
+  }
+})
 
 export function outputCabinet(cfg: KitchenConfig, id: string | null) {
   return cfg.cabinets.find((c) => c.id === id && canProject(c)) ?? cfg.cabinets.find(canProject)

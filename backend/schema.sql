@@ -25,6 +25,13 @@ CREATE TABLE IF NOT EXISTS inventory_item (
 CREATE INDEX IF NOT EXISTS inventory_item_location ON inventory_item(location_id, shelf);
 CREATE INDEX IF NOT EXISTS inventory_item_name ON inventory_item(name COLLATE NOCASE);
 
+-- The active recipe and its progress are committed together.
+CREATE TABLE IF NOT EXISTS cooking_session (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  recipe_json TEXT NOT NULL,
+  step_index  INTEGER NOT NULL CHECK (step_index >= 0)
+);
+
 -- Append-only audit of quantity changes (voice or UI), for reconciling stock.
 CREATE TABLE IF NOT EXISTS inventory_event (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,

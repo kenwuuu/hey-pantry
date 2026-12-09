@@ -16,6 +16,8 @@ export interface Recipe {
 export interface RecipeProgress {
   recipeId: string
   stepIndex: number
+  /** Current recipe sent by providers that support custom recipes. */
+  definition?: Recipe
   /** Advances on each repeat so renderers can redraw the same instruction. */
   repeatId?: number
 }

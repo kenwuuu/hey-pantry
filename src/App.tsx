@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { startProvider } from './state/runtime'
-import { useApp } from './state/store'
+import { app, launchInLive, useApp } from './state/store'
 import { ProjectorOutputWindow } from './ui/common/ProjectorOutput'
 import { BottomDeck } from './ui/deck/BottomDeck'
 import { NavRail } from './ui/layout/NavRail'
@@ -12,7 +12,8 @@ import { TwinViewport } from './ui/twin/TwinViewport'
 export default function App() {
   const module = useApp((s) => s.module)
   useEffect(() => {
-    startProvider('simulation')
+    if (launchInLive) app.setModule('projection')
+    startProvider(launchInLive ? 'hardware' : 'simulation')
   }, [])
   const stage = hasStage(module)
   return (

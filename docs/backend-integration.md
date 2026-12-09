@@ -77,7 +77,7 @@ JSON envelopes, `v: 1` (`src/contracts/protocol.ts`).
 | `telemetry`         | `frame: TelemetryFrame` (partial allowed) | one per vision frame, ~30 Hz |
 | `event`             | `event: SystemEvent`                      | coordinates, transitions, commands, errors |
 | `voice`             | `command: VoiceCommand`                   | after each utterance is handled |
-| `recipe`            | `progress: { recipeId, stepIndex, repeatId? }` | sent on connect and after recipe controls |
+| `recipe`            | `progress: { recipeId, stepIndex, definition?, repeatId? }` | sent on connect and after recipe controls |
 | `inventory.changed` | —                                         | client re-reads `/api/inventory` |
 
 A minimal backend only needs to send `seq`, `t`, `detections`, `track` and `health` in
@@ -106,16 +106,19 @@ Minimal frame:
 ### Client → server
 
 `{ "v": 1, "type": "command", "command": ProviderCommand }`. Commands are `config.update`,
-`projection.testPattern`, `projection.pin`, `recipe.setStep`, `recipe.next`,
+`projection.testPattern`, `projection.pin`, `recipe.load`, `recipe.setStep`, `recipe.next`,
 `recipe.previous`, `recipe.repeat`, `voice.utterance` (typed text injected after ASR),
 `lights.set`, and `selection.context` (the cabinets of the current recipe step, for
 the `taskHint` rule). `sim.*` commands are never sent to hardware.
 
-The LIVE backend keeps the active recipe step for the running server and broadcasts
-it to all dashboards. Reconnecting displays the current step. Restarting the server
-starts the bundled recipe from the first step. `recipe.setStep` takes a zero-based
-integer `stepIndex`. Next and Previous stop at the ends. Repeat keeps the current
-step and sends a new `repeatId` so the projector redraws it.
+The LIVE backend stores the active recipe and step together in SQLite and broadcasts
+them to all dashboards. Reconnecting or restarting the server restores both.
+`recipe.load` takes a recipe definition with an ID, title, ordered steps, and optional
+ingredients and durations. The backend derives indices from the step order. Loading a
+different recipe ID starts at step one. Loading edits with the same ID preserves the
+current step where possible. `recipe.setStep` takes a zero-based integer `stepIndex`.
+Next and Previous stop at the ends. Repeat keeps the current step and sends a new
+`repeatId` so the projector redraws it. Read-aloud runs in the dashboard browser.
 
 ## Camera stream
 

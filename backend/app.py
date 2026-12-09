@@ -1,28 +1,30 @@
 import asyncio
 import json
 import os
+import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import monotonic, time_ns
 from uuid import uuid4
 
-from anyio import create_task_group
+from anyio import CancelScope, create_task_group
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from .inventory import InventoryItem, InventoryStore
+from .recipes import Recipe, RecipeStore
 from .vision import CameraPipeline, FloorTracker, Kitchen
 
 
 DEFAULT_ORIGINS = ','.join(
     f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (5173, 4173)
 )
-DEMO_RECIPE = json.loads((Path(__file__).resolve().parents[1] / 'src/config/shakshuka.json').read_text(encoding='utf-8'))
-RECIPE_COMMANDS = {'recipe.setStep', 'recipe.next', 'recipe.previous', 'recipe.repeat'}
+RECIPE_COMMANDS = {'recipe.setStep', 'recipe.next', 'recipe.previous', 'recipe.repeat', 'recipe.load'}
 
 
 def message(kind: str, **payload) -> dict:
@@ -30,14 +32,17 @@ def message(kind: str, **payload) -> dict:
 
 
 class LiveTelemetry:
-    def __init__(self, kitchen: Kitchen, camera: CameraPipeline | None):
+    def __init__(self, kitchen: Kitchen, camera: CameraPipeline | None, recipe_store: RecipeStore, recipe: Recipe, step_index: int):
         self.kitchen = kitchen
         self.camera = camera
         self.started = monotonic()
         self.changed = asyncio.Condition()
         self.stopping = asyncio.Event()
         self.inventory_revision = 0
-        self.recipe = {'recipeId': DEMO_RECIPE['id'], 'stepIndex': 0}
+        self.recipe_store = recipe_store
+        self.recipe_lock = asyncio.Lock()
+        self.active_recipe = recipe
+        self.recipe = self.recipe_progress(recipe, step_index)
         self.recipe_repeats = 0
         self.frame = None
         self.jpeg = None
@@ -103,12 +108,20 @@ class LiveTelemetry:
             self.inventory_revision += 1
             self.changed.notify_all()
 
+    @staticmethod
+    def recipe_progress(recipe: Recipe, step: int) -> dict:
+        return {'recipeId': recipe.id, 'stepIndex': step, 'definition': recipe.model_dump(exclude_none=True)}
+
     async def update_recipe(self, command: dict) -> None:
         kind = command['type']
-        last = len(DEMO_RECIPE['steps']) - 1
-        async with self.changed:
+        async with self.recipe_lock:
+            recipe = self.active_recipe
+            last = len(recipe.steps) - 1
             step = self.recipe['stepIndex']
-            if kind == 'recipe.setStep':
+            if kind == 'recipe.load':
+                recipe = Recipe.model_validate(command.get('recipe'))
+                step = min(step, len(recipe.steps) - 1) if recipe.id == self.active_recipe.id else 0
+            elif kind == 'recipe.setStep':
                 step = command.get('stepIndex')
                 if type(step) is not int or not 0 <= step <= last:
                     raise ValueError(f'Recipe stepIndex must be an integer between 0 and {last}')
@@ -117,12 +130,18 @@ class LiveTelemetry:
             elif kind == 'recipe.previous':
                 step = max(step - 1, 0)
 
-            progress = {'recipeId': DEMO_RECIPE['id'], 'stepIndex': step}
+            progress = self.recipe_progress(recipe, step)
             if kind == 'recipe.repeat':
                 self.recipe_repeats += 1
                 progress['repeatId'] = self.recipe_repeats
-            self.recipe = progress
-            self.changed.notify_all()
+            # A disconnect during the write must leave disk and the live snapshot in agreement.
+            with CancelScope(shield=True):
+                if recipe is not self.active_recipe or step != self.recipe['stepIndex']:
+                    await run_in_threadpool(self.recipe_store.save, recipe, step)
+                async with self.changed:
+                    self.active_recipe = recipe
+                    self.recipe = progress
+                    self.changed.notify_all()
 
     async def update_kitchen(self, kitchen: Kitchen) -> None:
         async with self.changed:
@@ -143,9 +162,9 @@ class LiveTelemetry:
                 previous = self.jpeg
             yield b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n' % (len(previous), previous)
 
-    def event(self, kind: str, level: str, detail: str) -> dict:
+    def event(self, kind: str, level: str, detail: str, source: str = 'backend') -> dict:
         return message('event', event={
-            'id': str(uuid4()), 'kind': kind, 'level': level, 'source': 'backend', 'message': detail,
+            'id': str(uuid4()), 'kind': kind, 'level': level, 'source': source, 'message': detail,
             't': (monotonic() - self.started) * 1000, 'wallMs': time_ns() // 1_000_000,
         })
 
@@ -161,8 +180,10 @@ def create_app() -> FastAPI:
         kitchen = Kitchen.model_validate_json(Path(config_path).read_bytes()) if config_path else Kitchen(version=1)
         store = InventoryStore(database)
         await run_in_threadpool(store.initialize)
+        recipe_store = RecipeStore(store)
+        recipe, step_index = await run_in_threadpool(recipe_store.load)
         camera = CameraPipeline(camera_source) if camera_source else None
-        live = LiveTelemetry(kitchen, camera)
+        live = LiveTelemetry(kitchen, camera, recipe_store, recipe, step_index)
         app.state.inventory = store
         app.state.live = live
         try:
@@ -272,8 +293,14 @@ def create_app() -> FastAPI:
                 elif kind in RECIPE_COMMANDS:
                     try:
                         await live.update_recipe(command)
+                    except ValidationError as exc:
+                        error = exc.errors()[0]
+                        field = '.'.join(map(str, error['loc'])) or 'recipe'
+                        await send(live.event('error', 'warn', f'{field}: {error["msg"]}', source='recipe'))
                     except ValueError as exc:
-                        await send(live.event('error', 'warn', str(exc)))
+                        await send(live.event('error', 'warn', str(exc), source='recipe'))
+                    except sqlite3.Error:
+                        await send(live.event('error', 'error', 'Could not save cooking session.', source='recipe'))
                 elif kind != 'selection.context':  # Selection is derived in HardwareProvider.
                     await send(live.event('error', 'warn', f'Unsupported backend command: {kind}'))
 
@@ -289,6 +316,9 @@ def create_app() -> FastAPI:
             tasks.start_soon(connected, updates)
             tasks.start_soon(connected, commands)
 
+    frontend = os.getenv('HEY_PANTRY_FRONTEND')
+    if frontend:
+        app.mount('/', StaticFiles(directory=frontend, html=True), name='dashboard')
     return app
 
 

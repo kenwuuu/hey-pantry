@@ -1,0 +1,58 @@
+import { create } from 'zustand'
+import { recipeDefinition } from '../config/recipe'
+import { app, useApp } from './store'
+
+const supported = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+
+export const useRecipeSpeech = create(() => ({ supported, automatic: false, speaking: false, error: '' }))
+let active: SpeechSynthesisUtterance | null = null
+
+function instruction(state: ReturnType<typeof app.get>): string | undefined {
+  return state.recipe ? recipeDefinition(state.recipe).steps[state.recipe.stepIndex]?.instruction : undefined
+}
+
+export function stopReadingRecipe() {
+  active = null
+  if (supported) window.speechSynthesis.cancel()
+  useRecipeSpeech.setState({ speaking: false })
+}
+
+export function readRecipeStep() {
+  const text = instruction(app.get())
+  if (!supported || !text) return
+  stopReadingRecipe()
+  const utterance = new SpeechSynthesisUtterance(text)
+  active = utterance
+  useRecipeSpeech.setState({ speaking: true, error: '' })
+  utterance.onend = () => {
+    if (active !== utterance) return
+    active = null
+    useRecipeSpeech.setState({ speaking: false })
+  }
+  utterance.onerror = (event) => {
+    if (active !== utterance) return
+    active = null
+    useRecipeSpeech.setState({
+      speaking: false,
+      error: event.error === 'canceled' || event.error === 'interrupted' ? '' : 'The browser could not read this step. Check that a system voice is available.',
+    })
+  }
+  window.speechSynthesis.speak(utterance)
+}
+
+export function setAutomaticRecipeSpeech(automatic: boolean) {
+  useRecipeSpeech.setState({ automatic })
+  if (automatic) readRecipeStep()
+  else stopReadingRecipe()
+}
+
+useApp.subscribe((state, previous) => {
+  if (state.recipe === previous.recipe) return
+  if (!state.recipe) {
+    if (active) stopReadingRecipe()
+    return
+  }
+  if (!useRecipeSpeech.getState().automatic) return
+  if (state.recipe.recipeId !== previous.recipe?.recipeId || state.recipe.stepIndex !== previous.recipe.stepIndex ||
+    instruction(state) !== instruction(previous)) readRecipeStep()
+})

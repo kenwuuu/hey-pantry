@@ -88,6 +88,32 @@ The live camera drives cabinet selection. A fixed projector connected as a secon
 display can show the recipe using the manual mapping below. Automatic aiming requires
 a mount driver and position feedback.
 
+## Launch the workbench locally
+
+Install Python 3.11+ and Node.js 22.12+ with npm. From the checkout, run:
+
+```bash
+python3 run.py
+```
+
+The launcher installs the dependencies on the first run, builds the dashboard,
+and serves it and the backend together. Open **http://127.0.0.1:8765/?live=1**.
+Press Ctrl+C in the terminal to stop both. On Windows, use `py run.py`.
+For a real camera and an exported floor map, run:
+
+```bash
+python3 run.py --camera 0 --config ./kitchen-config.json
+```
+
+Use `--port` to choose a different local port. The recipe and current step are
+saved in the same SQLite file as inventory (`backend/inventory.sqlite3` by default).
+
+After a restart, return to the same dashboard address and choose **Open projector
+window** in **04 Projection**. Your saved cabinet, corners, and playback mode will
+be ready. Move the window to the projector display and enter fullscreen again.
+If the dashboard address changes, import your kitchen config from the old address
+to bring across the saved corner mappings.
+
 ## Calibrate a fixed projector
 
 1. Extend your desktop onto the projector. Set the projector's native resolution in
@@ -107,6 +133,32 @@ a mount driver and position feedback.
 The kitchen config saves manual corners per cabinet and raster resolution. Export
 it in *09 Calibrate → File* to keep a copy of the layout for that projector placement.
 If the projector moves, calibrate each destination again.
+
+## Cook from your own recipe
+
+In **04 Projection → Recipe**, choose **New recipe**, **Edit recipe**, or
+**Import JSON**. Save the draft to load it into the projector. A new or imported
+recipe starts on its first step. Editing the active recipe keeps the current
+step where possible. The LIVE server stores one active recipe and its progress.
+Simulation keeps changes for the current simulation session.
+
+Recipe JSON needs a `title` and an ordered `steps` array. Each step needs an
+`instruction` and may include `ingredients` and `durationS`:
+
+```json
+{
+  "title": "Tea",
+  "steps": [
+    {"instruction": "Bring the water to a boil."},
+    {"instruction": "Steep the tea for three minutes.", "ingredients": [{"name": "Tea", "amount": "1 bag"}], "durationS": 180}
+  ]
+}
+```
+
+**Read aloud** speaks the current instruction. **Speak on step change** enables
+automatic reading for that browser tab, and **Repeat** reads the instruction
+again. Speech uses the browser's available voices and plays through the device
+running the dashboard.
 
 ## Architecture
 

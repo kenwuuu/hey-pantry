@@ -1,7 +1,7 @@
 import type { SystemEvent } from './events'
 import type { Vec2 } from './geometry'
 import type { KitchenConfig } from './kitchen'
-import type { RecipeProgress } from './recipe'
+import type { Recipe, RecipeProgress } from './recipe'
 import type { TelemetryFrame, TestPattern } from './telemetry'
 import type { VoiceCommand } from './voice'
 
@@ -28,6 +28,7 @@ export type ProviderCommand =
   | { type: 'projection.pin'; surfaceId: string | null }
   | { type: 'recipe.setStep'; stepIndex: number }
   | { type: 'recipe.next' | 'recipe.previous' | 'recipe.repeat' }
+  | { type: 'recipe.load'; recipe: Recipe }
   | { type: 'voice.utterance'; transcript: string }
   | { type: 'lights.set'; on: boolean; brightness: number }
   /** Surfaces holding an ingredient of the current recipe step (for the `taskHint` rule). */

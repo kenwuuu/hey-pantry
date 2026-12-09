@@ -22,6 +22,7 @@ export const MAX_EVENTS = 800
 export const MAX_VOICE = 120
 
 const CONFIG_KEY = 'heypantry.config.v1'
+export const launchInLive = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('live') === '1'
 
 function loadConfig(): KitchenConfig {
   try {
@@ -92,7 +93,7 @@ export const useApp = create<AppState>()(() => ({
   providerKind: 'simulation',
   providerStatus: 'idle',
   providerDetail: '',
-  liveUrl: 'ws://localhost:8000/ws/telemetry',
+  liveUrl: launchInLive ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/telemetry` : 'ws://localhost:8000/ws/telemetry',
   frame: null,
   events: [],
   voice: [],

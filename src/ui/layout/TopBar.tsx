@@ -26,7 +26,7 @@ export function TopBar() {
   return (
     <header className="flex h-11 min-w-0 items-center gap-4 overflow-hidden whitespace-nowrap border-b border-line bg-ink-900 px-4">
       <div className="inline-flex gap-0.5 rounded-[3px] border border-line bg-ink-950/60 p-0.5">
-        {(['simulation', 'hardware'] as const).map((k) => (
+        {(['simulation', 'webcam', 'hardware'] as const).map((k) => (
           <button
             key={k}
             onClick={() => {
@@ -34,9 +34,11 @@ export function TopBar() {
               startProvider(k)
             }}
             className={`rounded-[2px] px-3 py-1 text-[12.5px] ${kind === k ? (k === 'simulation' ? 'bg-violet font-medium text-ink-950' : 'bg-cyan font-medium text-ink-950') : 'text-fg-dim hover:text-fg'}`}
-            title={k === 'simulation' ? 'Self-contained simulator, no hardware required' : 'Connect to the FastAPI backend over WebSocket'}
+            title={k === 'simulation' ? 'Self-contained simulator, no hardware required'
+              : k === 'webcam' ? 'Use a camera on this computer: pose tracking runs in the browser, nothing to install'
+              : 'Connect to the FastAPI backend over WebSocket'}
           >
-            {k === 'simulation' ? 'Simulation' : 'Live hardware'}
+            {k === 'simulation' ? 'Simulation' : k === 'webcam' ? 'Webcam' : 'Live hardware'}
           </button>
         ))}
       </div>
@@ -57,6 +59,10 @@ export function TopBar() {
         <span className={`inline-block h-[7px] w-[7px] rounded-full ${statusColor}`} />
         <span className="font-mono text-[11.5px] uppercase text-fg-dim">{status}</span>
         {detail && kind === 'hardware' && <span className="max-w-[200px] truncate font-mono text-[11px] text-fg-mute">{detail}</span>}
+        {detail && kind === 'webcam' && status !== 'running' && (
+          <span className={`max-w-[360px] truncate text-[12px] ${status === 'error' ? 'text-rose' : 'text-fg-mute'}`} title={detail}>{detail}</span>
+        )}
+        {kind === 'webcam' && status === 'error' && <button className="text-[12px] text-cyan hover:underline" onClick={() => startProvider('webcam')}>Try again</button>}
       </div>
       <div className="h-5 w-px bg-line" />
       <div className="flex items-center gap-2 font-mono">

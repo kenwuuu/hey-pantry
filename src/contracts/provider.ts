@@ -5,7 +5,8 @@ import type { Recipe, RecipeProgress } from './recipe'
 import type { TelemetryFrame, TestPattern } from './telemetry'
 import type { VoiceCommand } from './voice'
 
-export type ProviderKind = 'simulation' | 'hardware'
+/** `webcam`: the simulator pipeline fed by a camera and pose model running in this browser. */
+export type ProviderKind = 'simulation' | 'hardware' | 'webcam'
 
 export type ProviderStatus = 'idle' | 'connecting' | 'running' | 'disconnected' | 'error'
 

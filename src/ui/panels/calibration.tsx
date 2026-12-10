@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createDefaultKitchen, markersFromCamera, normaliseConfig } from '../../config/defaultKitchen'
 import type { KitchenConfig } from '../../contracts/kitchen'
 import { buildCameraModel, projectFloor } from '../../spatial/camera'
@@ -65,8 +65,115 @@ function useMarkerStaleness(): number | null {
   }, [cfg.camera, cfg.floorCalibration, sim])
 }
 
+type WizardStep = { kind: 'intro' } | { kind: 'measure' } | { kind: 'pick'; index: number } | { kind: 'check' }
+type Spot = { x: number; y: number }
+
+/** Four spread-out spots in the open floor, as a starting suggestion. */
+function suggestedSpots(cfg: KitchenConfig): Spot[] {
+  const x0 = +Math.min(1.0, cfg.room.width * 0.3).toFixed(2)
+  const x1 = +Math.max(x0 + 0.8, cfg.room.width * 0.6).toFixed(2)
+  const y0 = +Math.min(1.0, cfg.room.depth * 0.3).toFixed(2)
+  const y1 = +Math.max(y0 + 0.8, cfg.room.depth * 0.65).toFixed(2)
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
+}
+
+/**
+ * Guided floor setup for a real camera: tape four spots, type their
+ * measurements, click each in the camera image. Replaces the markers.
+ */
+function FloorWizard({ onClose }: { onClose: () => void }) {
+  const [cfg, set] = useCfg()
+  const pickId = useApp((s) => s.floorPickId)
+  const pos = useApp((s) => s.frame?.track.position ?? null)
+  const [step, setStep] = useState<WizardStep>({ kind: 'intro' })
+  const [spots, setSpots] = useState<Spot[]>(() => suggestedSpots(cfg))
+  const ids = ['F1', 'F2', 'F3', 'F4']
+
+  // a click in the camera image clears the pick; move on to the next spot
+  useEffect(() => {
+    if (step.kind !== 'pick' || pickId) return
+    if (step.index < 3) {
+      setStep({ kind: 'pick', index: step.index + 1 })
+      app.set({ floorPickId: ids[step.index + 1] })
+    } else {
+      set({ ...app.get().config, floorCalibrationMeasured: true })
+      log('Floor set up with 4 measured spots')
+      setStep({ kind: 'check' })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickId])
+  useEffect(() => () => app.set({ floorPickId: null }), [])
+
+  const spread = Math.min(...spots.flatMap((a, i) => spots.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))))
+  const startPicking = () => {
+    const centre = { u: cfg.camera.resolution.width / 2, v: cfg.camera.resolution.height / 2 }
+    set({ ...cfg, floorCalibration: spots.map((p, i) => ({ id: ids[i], floor: p, image: centre })) })
+    app.set({ floorPickId: ids[0], calibrationMarkerId: ids[0] })
+    setStep({ kind: 'pick', index: 0 })
+  }
+
+  return (
+    <Section title="Set up the floor" aside={<Btn onClick={() => { app.set({ floorPickId: null }); onClose() }}>Close</Btn>}>
+      {step.kind === 'intro' && (
+        <div className="space-y-2 text-[12.5px] leading-snug text-fg-dim">
+          <p>This teaches the camera where the floor is, so it can tell where you're standing. It takes about two minutes and only has to be done once per camera position.</p>
+          <ol className="ml-4 list-decimal space-y-1">
+            <li>Put four pieces of tape on the floor where the camera can see them, spread out across the area you'll stand in (at least a step apart).</li>
+            <li>Measure each one from the corner where the back wall meets the left wall.</li>
+            <li>Click each piece of tape in the camera image.</li>
+          </ol>
+          <Btn active onClick={() => setStep({ kind: 'measure' })}>Start</Btn>
+        </div>
+      )}
+      {step.kind === 'measure' && (
+        <div className="space-y-2 text-[12.5px] text-fg-dim">
+          <p>For each piece of tape: <b className="text-fg">x</b> is the distance along the back wall from the left wall, <b className="text-fg">y</b> is the distance out from the back wall, both in metres. You can put the tape on these suggested spots.</p>
+          {spots.map((p, i) => (
+            <div key={ids[i]} className="flex items-center gap-2">
+              <span className="w-7 font-mono text-[11.5px] text-fg">{ids[i]}</span>
+              <NumField label="x" value={p.x} step={0.01} onChange={(x) => setSpots(spots.map((q, j) => (j === i ? { ...q, x } : q)))} />
+              <NumField label="y" value={p.y} step={0.01} onChange={(y) => setSpots(spots.map((q, j) => (j === i ? { ...q, y } : q)))} />
+            </div>
+          ))}
+          {spread < 0.5 && <p className="text-amber">Spread the spots at least 50 cm apart; close spots make positions far from them inaccurate.</p>}
+          <div className="flex gap-1">
+            <Btn onClick={() => setStep({ kind: 'intro' })}>Back</Btn>
+            <Btn active disabled={spread < 0.3} onClick={startPicking}>Next: click them in the image</Btn>
+          </div>
+        </div>
+      )}
+      {step.kind === 'pick' && (
+        <div className="space-y-2 text-[12.5px] text-fg-dim">
+          <p className="text-fg">Click tape <b>{ids[step.index]}</b> (x {fmt.n(spots[step.index].x, 2)}, y {fmt.n(spots[step.index].y, 2)} m) in the camera image.</p>
+          <p>{step.index + 1} of 4. Step out of the camera's view if you're standing on it.</p>
+          <div className="flex gap-1">
+            <Btn onClick={() => { app.set({ floorPickId: null }); setStep({ kind: 'measure' }) }}>Back</Btn>
+            {step.index > 0 && <Btn onClick={() => { setStep({ kind: 'pick', index: step.index - 1 }); app.set({ floorPickId: ids[step.index - 1] }) }}>Redo {ids[step.index - 1]}</Btn>}
+          </div>
+        </div>
+      )}
+      {step.kind === 'check' && (
+        <div className="space-y-2 text-[12.5px] text-fg-dim">
+          <p className="text-teal">Floor set up.</p>
+          <p>Check it: stand on each piece of tape. The position below should read close to that spot's numbers (within about 10 cm).</p>
+          <Readout label="you are at" value={pos ? `${fmt.n(pos.x, 2)}, ${fmt.n(pos.y, 2)}` : 'not seen'} unit="m" p="EST" />
+          <p>If it's off, drag the markers in the camera image onto the tape, or run the setup again.</p>
+          <div className="flex gap-1">
+            <Btn onClick={() => setStep({ kind: 'intro' })}>Run again</Btn>
+            <Btn active onClick={onClose}>Done</Btn>
+          </div>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 function FloorTab() {
   const [cfg, set] = useCfg()
+  const kind = useApp((s) => s.providerKind)
+  const [wizard, setWizard] = useState(false)
+  const [dismissed, setDismissed] = useState(false)
+  const needsSetup = kind === 'webcam' && !cfg.floorCalibrationMeasured
   const selId = useApp((s) => s.calibrationMarkerId)
   const sim = useApp((s) => s.providerKind === 'simulation')
   const stale = useMarkerStaleness()
@@ -93,8 +200,15 @@ function FloorTab() {
     set({ ...cfg, floorCalibration: markersFromCamera(cfg, cfg.floorCalibration.map((m) => ({ id: m.id, x: m.floor.x, y: m.floor.y }))) })
     log('Markers re-detected from camera image', { markers: cfg.floorCalibration.length })
   }
+  if (wizard || (needsSetup && !dismissed)) return <FloorWizard onClose={() => { setWizard(false); setDismissed(true) }} />
   return (
     <>
+      {kind !== 'simulation' && (
+        <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+          <div className="flex-1 text-[12px] leading-snug text-fg-dim">Moved the camera? Run the guided setup again.</div>
+          <Btn onClick={() => setWizard(true)}>Set up the floor</Btn>
+        </div>
+      )}
       <Section title="Camera → floor mapping" aside={<Prov p="CFG" />}>
         <Readout label="markers" value={cfg.floorCalibration.length} p="CFG" />
         <Readout label="homography" value={H ? 'solved (DLT, normalised)' : 'degenerate'} tone={H ? 'ok' : 'bad'} p="DER" />

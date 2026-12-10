@@ -287,6 +287,8 @@ export interface KitchenConfig {
   camera: CameraSpec
   projector: ProjectorSpec
   floorCalibration: FloorCalibrationPoint[]
+  /** True once the floor markers were placed on a real camera image (guided setup or by hand). */
+  floorCalibrationMeasured?: boolean
   surfaceWarps: SurfaceWarp[]
   /** Measured corners for a fixed projector, independent of the modelled door warp. */
   rasterMappings?: RasterMapping[]

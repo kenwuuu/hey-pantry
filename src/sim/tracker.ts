@@ -81,12 +81,13 @@ export class FloorTracker {
     const usable = det && det.confidence >= p.minConfidence && H ? det : null
 
     if (usable && H) {
-      const foot = { u: (usable.bbox.u0 + usable.bbox.u1) / 2, v: usable.bbox.v1 }
+      const foot = usable.foot ?? { u: (usable.bbox.u0 + usable.bbox.u1) / 2, v: usable.bbox.v1 }
       const floor = pixelToFloor(H, foot)
       if (floor) {
-        // the lowest silhouette point is the near edge of the body: push it away from the camera
+        // the lowest silhouette point is the near edge of the body: push it away from the camera.
+        // A pose keypoint between the ankles is already under the body's centre.
         const away = norm2(sub2(floor, camPos))
-        const raw = add2(floor, scale2(away, p.footOffsetM))
+        const raw = usable.foot ? floor : add2(floor, scale2(away, p.footOffsetM))
         if (s.status === 'lost' || !s.position) {
           s.id = this.nextId++
           s.status = 'tentative'

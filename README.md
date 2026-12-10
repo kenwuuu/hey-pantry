@@ -90,6 +90,21 @@ The live camera drives cabinet selection. A fixed projector connected as a secon
 display can show the recipe using the manual mapping below. Automatic aiming requires
 a mount driver and position feedback.
 
+## Use your webcam
+
+No install or command line needed: open the dashboard and click **Webcam** in the top bar.
+
+1. Allow camera access when the browser asks.
+2. The pose model loads (about 6 MB from Google's model server the first time; the browser caches it).
+3. If this camera's floor isn't set up yet, *Calibrate → Floor map* opens a guided setup: put four
+   pieces of tape on the floor, type their measurements from the back-left corner, and click each
+   one in the camera image.
+
+Pose tracking runs in the browser (MediaPipe Pose Landmarker). It finds your feet and which way your
+shoulders face, so the camera does not need to see your whole body, only your feet and shoulders.
+Recipes, voice text commands and inventory work as in the simulator and stay in this browser.
+For best results mount the camera high, looking down across the floor you stand on.
+
 ## Launch the workbench locally
 
 Install Python 3.11+ and Node.js 22.12+ with npm. From the checkout, run:

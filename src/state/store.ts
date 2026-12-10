@@ -73,6 +73,8 @@ export interface AppState {
   faults: FaultId[]
   /** Calibration: marker currently selected for editing. */
   calibrationMarkerId: string | null
+  /** Guided floor setup: the next click in the camera image places this marker. */
+  floorPickId: string | null
   /** Surface selected for projector-to-surface calibration. */
   calibrationSurfaceId: string | null
   /** Drag-to-place editing of cabinets, camera and projector in the 3D twin. */
@@ -112,6 +114,7 @@ export const useApp = create<AppState>()(() => ({
   timeScale: 1,
   faults: [],
   calibrationMarkerId: null,
+  floorPickId: null,
   calibrationSurfaceId: null,
   layoutEdit: false,
   layoutUndo: [],

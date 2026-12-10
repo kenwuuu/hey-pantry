@@ -4,6 +4,7 @@ import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import { HttpInventoryRepository, LocalInventoryRepository, type InventoryRepository } from '../inventory/repository'
 import { HardwareProvider } from '../providers/HardwareProvider'
 import { SimulationProvider } from '../sim/SimulationProvider'
+import type { WebcamPose } from '../vision/webcamPose'
 import { history } from './history'
 import { app, useApp } from './store'
 
@@ -42,13 +43,50 @@ export async function reloadInventory() {
   app.set((s) => ({ inventory: items, inventoryVersion: s.inventoryVersion + 1 }))
 }
 
+/** The webcam in use, for the camera views to show. */
+export let webcam: WebcamPose | null = null
+let startToken = 0
+
 export function startProvider(kind: ProviderKind) {
   provider?.stop()
+  provider = null
+  webcam?.stop()
+  webcam = null
   history.clear()
+  const token = ++startToken
+  if (kind === 'webcam') {
+    // camera permission and the model load first; the pipeline starts once frames can flow
+    app.set({ providerKind: kind, providerStatus: 'connecting', providerDetail: 'starting webcam', frame: null, recipe: null, faults: [], send: () => {} })
+    let cam: WebcamPose | null = null
+    // the pose model and its runtime load only when the webcam is used
+    import('../vision/webcamPose')
+      .then(({ WebcamPose }) => {
+        if (token !== startToken) return
+        cam = new WebcamPose()
+        return cam.start((stage) => { if (token === startToken) app.set({ providerDetail: stage }) })
+      })
+      .then(() => {
+        if (!cam) return
+        if (token !== startToken) return cam.stop()
+        webcam = cam
+        runProvider(kind, new SimulationProvider(localRepo, cam))
+        // a new camera needs the floor set up before positions mean anything
+        if (!app.get().config.floorCalibrationMeasured) app.setModule('calibration')
+      })
+      .catch((e: unknown) => {
+        if (token !== startToken) return
+        app.set({ providerStatus: 'error', providerDetail: e instanceof Error ? e.message : 'Could not start the webcam.' })
+      })
+    return
+  }
   const s = app.get()
-  inventoryRepo = kind === 'simulation' ? localRepo : new HttpInventoryRepository(httpBaseFromWs(s.liveUrl))
-  provider = kind === 'simulation' ? new SimulationProvider(inventoryRepo) : new HardwareProvider(s.liveUrl)
-  const p = provider
+  runProvider(kind, kind === 'simulation' ? new SimulationProvider(localRepo) : new HardwareProvider(s.liveUrl))
+}
+
+function runProvider(kind: ProviderKind, p: DataProvider) {
+  const s = app.get()
+  inventoryRepo = kind === 'hardware' ? new HttpInventoryRepository(httpBaseFromWs(s.liveUrl)) : localRepo
+  provider = p
   lastTaskKey = null
   app.set({ providerKind: kind, frame: null, recipe: null, faults: [], send: (cmd) => p.send(cmd) })
   p.start(s.config, {

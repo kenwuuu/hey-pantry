@@ -15,6 +15,12 @@ export interface Detection {
    * detector has no pose head.
    */
   facing?: { yawRad: number; confidence: number } | null
+  /**
+   * Where the body meets the floor, image pixels, from pose keypoints (between
+   * the ankles). When present the tracker uses it as is instead of the bottom of
+   * the box, which is the near edge of the body.
+   */
+  foot?: { u: number; v: number } | null
 }
 
 export type TrackStatus = 'tentative' | 'confirmed' | 'coasting' | 'lost'

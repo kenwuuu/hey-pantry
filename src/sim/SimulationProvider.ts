@@ -4,7 +4,8 @@ import type { EventKind, EventLevel, SystemEvent } from '../contracts/events'
 import type { Mat3 } from '../contracts/geometry'
 import type { InventoryItem } from '../contracts/inventory'
 import type { KitchenConfig } from '../contracts/kitchen'
-import type { DataProvider, FaultId, ProviderCommand, ProviderListeners } from '../contracts/provider'
+import type { DataProvider, FaultId, ProviderCommand, ProviderKind, ProviderListeners } from '../contracts/provider'
+import type { WebcamPose } from '../vision/webcamPose'
 import type { HealthSample, LinkState, ProjectorState, SelectionState, TelemetryFrame, TestPattern } from '../contracts/telemetry'
 import type { CommandStatus, ParsedIntent, VoiceCommand } from '../contracts/voice'
 import type { InventoryRepository } from '../inventory/repository'
@@ -37,8 +38,8 @@ const eid = () => `e${(++eventSeq).toString(36)}`
  * change. Faults and voice commands enter at the same points real ones would.
  */
 export class SimulationProvider implements DataProvider {
-  readonly kind = 'simulation' as const
-  readonly capabilities = { simulation: true, faultInjection: true, utteranceInjection: true }
+  readonly kind: ProviderKind
+  readonly capabilities: DataProvider['capabilities']
 
   private cfg!: KitchenConfig
   private l!: ProviderListeners
@@ -86,8 +87,18 @@ export class SimulationProvider implements DataProvider {
   private voiceQueue: Promise<void> = Promise.resolve()
   private taskSurfaceIds: string[] = []
 
-  constructor(repo: InventoryRepository) {
+  /** Real camera + pose model in this browser. When set, its detections replace the simulated body's. */
+  private source: WebcamPose | null
+  private lastPoseSeq = -1
+  private lastPoseT = 0
+
+  constructor(repo: InventoryRepository, source: WebcamPose | null = null) {
     this.repo = repo
+    this.source = source
+    this.kind = source ? 'webcam' : 'simulation'
+    this.capabilities = source
+      ? { simulation: false, faultInjection: false, utteranceInjection: true }
+      : { simulation: true, faultInjection: true, utteranceInjection: true }
   }
 
   start(config: KitchenConfig, listeners: ProviderListeners) {
@@ -98,13 +109,18 @@ export class SimulationProvider implements DataProvider {
     this.pan = a.panDeg
     this.tilt = a.tiltDeg
     this.lastReal = performance.now()
-    this.l.status('running', 'simulation')
+    if (this.source) {
+      this.source.getSize = () => this.cfg.camera.resolution
+      this.source.getHomography = () => this.H
+    }
+    this.l.status('running', this.source ? 'webcam' : 'simulation')
     this.emit('system', 'info', 'sim', 'Simulation provider started', { tickHz: 30, camera: config.camera.id, projector: config.projector.id })
     this.reportRecipe()
     this.timer = setInterval(() => this.tick(), TICK_MS)
   }
 
   stop() {
+    this.source?.stop()
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     this.l?.status('idle')
@@ -219,7 +235,7 @@ export class SimulationProvider implements DataProvider {
     const now = performance.now()
     const realDt = Math.min(100, now - this.lastReal)
     this.lastReal = now
-    const dt = realDt * this.timeScale
+    const dt = realDt * (this.source ? 1 : this.timeScale)
     if (dt <= 0) return
     this.t += dt
     const cfg = this.cfg
@@ -229,7 +245,23 @@ export class SimulationProvider implements DataProvider {
     // vision frames complete at the capture cadence, slower if inference overruns
     const cameraUp = !this.faults.has('camera')
     let visionFrame = false
-    if (cameraUp && this.t >= this.nextFrameAt) {
+    const camXY = xy(cfg.camera.position)
+    if (this.source) {
+      // a real camera: take each new pose result once; coast if the camera stalls
+      const sample = this.source.take()
+      if (sample && sample.seq !== this.lastPoseSeq) {
+        this.lastPoseSeq = sample.seq
+        visionFrame = true
+        this.lastDetections = sample.det ? [sample.det] : []
+        this.lastInferenceMs = sample.inferenceMs
+        for (const ev of this.tracker.step(sample.det, this.H, camXY, cfg.tracking, Math.max(1, this.t - this.lastPoseT))) this.onTrackEvent(ev.type, ev.id)
+        this.lastPoseT = this.t
+      } else if (this.t - this.lastPoseT > 250 && this.t >= this.nextFrameAt) {
+        this.lastDetections = []
+        for (const ev of this.tracker.step(null, this.H, camXY, cfg.tracking, FRAME_PERIOD_MS)) this.onTrackEvent(ev.type, ev.id)
+        this.nextFrameAt = this.t + FRAME_PERIOD_MS
+      }
+    } else if (cameraUp && this.t >= this.nextFrameAt) {
       visionFrame = true
       const s = this.t / 1000
       const overload = this.faults.has('inference-overload') ? 38 + fbm(41, s) * 8 : 0
@@ -241,7 +273,6 @@ export class SimulationProvider implements DataProvider {
       this.dropped += framesTaken - 1
       this.nextFrameAt = Math.max(this.nextFrameAt + framesTaken * FRAME_PERIOD_MS, this.t)
       this.frameTimes.push(this.t)
-      const camXY = xy(cfg.camera.position)
       for (const ev of this.tracker.step(det, this.H, camXY, cfg.tracking, framesTaken * FRAME_PERIOD_MS)) this.onTrackEvent(ev.type, ev.id)
     } else if (!cameraUp && this.t >= this.nextFrameAt) {
       // no frames arrive; the tracker coasts on its own clock
@@ -271,6 +302,10 @@ export class SimulationProvider implements DataProvider {
     }
 
     const health = this.health(visionFrame)
+    if (this.source) {
+      const fps = this.source.fps()
+      health.camera = { ...health.camera, fps, inferenceMs: this.lastInferenceMs, state: fps === 0 ? 'offline' : fps < 12 ? 'degraded' : 'online', droppedFrames: 0 }
+    }
     const projector = this.stepProjector(dt, health)
 
     if (track.position && this.t - this.lastCoordAt >= 1000) {
@@ -297,7 +332,7 @@ export class SimulationProvider implements DataProvider {
       selection: this.selection,
       projector,
       health,
-      truth: {
+      truth: this.source ? undefined : {
         position: v3(truthPos.x, truthPos.y, 0),
         velocity: this.person.velocity,
         heading: this.person.heading,

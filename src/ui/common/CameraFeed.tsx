@@ -5,7 +5,7 @@ import { buildCameraModel, projectPoint, type CameraModel } from '../../spatial/
 import { estimateHomography, floorToPixel, invert3 } from '../../spatial/homography'
 import { applianceBox, cabinetFootprint, countertopBox } from '../../spatial/surfaces'
 import { v3 } from '../../spatial/vec'
-import { httpBaseFromWs } from '../../state/runtime'
+import { httpBaseFromWs, webcam } from '../../state/runtime'
 import { app, useApp } from '../../state/store'
 import { C } from './theme'
 
@@ -39,7 +39,16 @@ export function useCalibratedHomography() {
 export function CameraFeed({ markers = false, editable = false, grid = true }: { markers?: boolean; editable?: boolean; grid?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
-  const live = useApp((s) => s.providerKind === 'hardware')
+  const kind = useApp((s) => s.providerKind)
+  const running = useApp((s) => s.providerStatus === 'running')
+  const live = kind === 'hardware' || kind === 'webcam'
+  const videoRef = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    v.srcObject = kind === 'webcam' && running ? webcam?.stream ?? null : null
+    if (v.srcObject) void v.play().catch(() => {})
+  }, [kind, running])
   const liveUrl = useApp((s) => s.liveUrl)
   const derivedRef = useRef<Derived>(derive(app.get().config))
   const cfg = useApp((s) => s.config)
@@ -47,6 +56,7 @@ export function CameraFeed({ markers = false, editable = false, grid = true }: {
   const opts = useRef({ markers, editable, grid, live })
   opts.current = { markers, editable, grid, live }
   const dragging = useRef<string | null>(null)
+  const pickId = useApp((s) => s.floorPickId)
 
   useEffect(() => {
     derivedRef.current = derive(cfg)
@@ -109,10 +119,21 @@ export function CameraFeed({ markers = false, editable = false, grid = true }: {
   return (
     <div
       ref={wrapRef}
-      className="relative h-full w-full overflow-hidden bg-ink-950"
+      className={`relative h-full w-full overflow-hidden bg-ink-950 ${editable && pickId ? 'cursor-crosshair' : ''}`}
       onPointerDown={(e) => {
         if (!editable) return
         const p = toImage(e)
+        const pick = app.get().floorPickId
+        if (pick) {
+          // guided setup: this click is where the named marker is in the image
+          const cfg = app.get().config
+          const { width: IW, height: IH } = cfg.camera.resolution
+          if (p.u < 0 || p.v < 0 || p.u > IW || p.v > IH) return
+          const image = { u: +p.u.toFixed(1), v: +p.v.toFixed(1) }
+          app.setConfig({ ...cfg, floorCalibration: cfg.floorCalibration.map((m) => (m.id === pick ? { ...m, image } : m)) })
+          app.set({ floorPickId: null, calibrationMarkerId: pick })
+          return
+        }
         const sc = box.w / app.get().config.camera.resolution.width
         const hit = app.get().config.floorCalibration.find((m) => Math.hypot(m.image.u - p.u, m.image.v - p.v) < 14 / sc)
         if (hit) {
@@ -131,12 +152,15 @@ export function CameraFeed({ markers = false, editable = false, grid = true }: {
         if (dragging.current) {
           dragging.current = null
           const cfg = app.get().config
-          app.setConfig(cfg)
+          app.setConfig(app.get().providerKind === 'simulation' ? cfg : { ...cfg, floorCalibrationMeasured: true })
           app.pushEvent({ id: `cal-${Date.now()}`, t: app.get().frame?.t ?? 0, wallMs: Date.now(), kind: 'calibration', level: 'info', source: 'ui.calibration', message: 'Floor marker moved; homography re-estimated' })
         }
       }}
     >
-      {live && (
+      {kind === 'webcam' && (
+        <video ref={videoRef} muted playsInline className="absolute object-fill opacity-90" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />
+      )}
+      {kind === 'hardware' && (
         <img
           src={`${httpBaseFromWs(liveUrl)}/stream/${cfg.camera.id}.mjpg`}
           alt=""

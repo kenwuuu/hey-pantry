@@ -29,12 +29,13 @@ export function Stage({ module }: { module: ModuleId }) {
   return S ? <S /> : null
 }
 
-export function StageTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+export function StageTitle({ children, aside, action }: { children: React.ReactNode; aside?: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex h-7 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line px-3">
       <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.14em] text-fg-dim">{children}</span>
       <div className="flex-1" />
       <div className="min-w-0 truncate">{aside}</div>
+      {action}
     </div>
   )
 }

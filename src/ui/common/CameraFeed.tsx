@@ -170,6 +170,11 @@ export function CameraFeed({ markers = false, editable = false, grid = true }: {
         />
       )}
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+      {editable && pickId && (
+        <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-[3px] border border-cyan/50 bg-ink-900/85 px-3 py-1.5 text-[12.5px] text-fg backdrop-blur">
+          Click tape <b className="font-mono">{pickId}</b> in the image
+        </div>
+      )}
     </div>
   )
 }

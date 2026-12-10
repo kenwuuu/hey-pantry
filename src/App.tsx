@@ -8,6 +8,7 @@ import { TopBar } from './ui/layout/TopBar'
 import { RightPanel } from './ui/panels/RightPanel'
 import { Stage, hasStage } from './ui/panels/Stage'
 import { TwinViewport } from './ui/twin/TwinViewport'
+import { useMaximizeKeys } from './ui/common/Maximizable'
 
 export default function App() {
   const module = useApp((s) => s.module)
@@ -16,10 +17,13 @@ export default function App() {
     startProvider(launchInLive ? 'hardware' : 'simulation')
   }, [])
   const stage = hasStage(module)
+  // a maximized panel sits inside the centre column: lift the column above the sidebar
+  const maximized = useApp((s) => s.maximized !== null)
+  useMaximizeKeys()
   return (
     <div className="grid h-full grid-cols-[236px_minmax(0,1fr)_356px] bg-ink-950 text-fg">
       <NavRail />
-      <div className="relative z-0 grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_224px] overflow-hidden">
+      <div className={`relative ${maximized ? 'z-[60]' : 'z-0'} grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)_224px] overflow-hidden`}>
         <TopBar />
         <main className={`grid min-h-0 min-w-0 ${stage ? 'grid-rows-[minmax(0,1fr)_minmax(0,1.05fr)]' : 'grid-rows-1'}`}>
           <div className="relative min-h-0 overflow-hidden">

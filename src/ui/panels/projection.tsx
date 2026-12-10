@@ -14,6 +14,7 @@ import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { RecipeControls } from './RecipeControls'
 import { StageTitle } from './Stage'
+import { Maximizable, MaximizeButton } from '../common/Maximizable'
 
 export const PATTERNS: { value: TestPattern; label: string; title: string }[] = [
   { value: 'none', label: 'Off', title: 'Recipe content' },
@@ -247,12 +248,12 @@ export function ProjectionStage() {
   const transitions = useMemo(() => events.filter((e) => e.kind === 'transition').slice(-6).reverse(), [events])
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <div className="flex min-h-0 flex-col border-r border-line">
-        <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">{mode === 'calibrate' ? 'drag corners · projector pixels' : mode ? 'projector window' : 'content quad = door corners projected into the raster (pre-warp)'}</span>}>projector raster</StageTitle>
+      <Maximizable id="raster" className="flex min-h-0 flex-col border-r border-line">
+        <StageTitle action={<MaximizeButton id="raster" />} aside={<span className="font-mono text-[10.5px] text-fg-mute">{mode === 'calibrate' ? 'drag corners · projector pixels' : mode ? 'projector window' : 'content quad = door corners projected into the raster (pre-warp)'}</span>}>projector raster</StageTitle>
         <div className="relative min-h-0 flex-1">
           {mode ? <ProjectorOutput /> : <RasterView />}
         </div>
-      </div>
+      </Maximizable>
       <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
         <div className="flex min-h-0 flex-col">
           <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">metres on the door plane</span>}>door plane · {surfaceId ?? '∅'}</StageTitle>

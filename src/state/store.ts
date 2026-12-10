@@ -13,6 +13,9 @@ export type ModuleId = 'twin' | 'vision' | 'proximity' | 'projection' | 'voice' 
 
 export type Units = 'metric' | 'imperial'
 const UNITS_KEY = 'heypantry.units'
+/** Panels that can fill the browser window. */
+export type PanelId = 'twin' | 'camera' | 'raster'
+
 const CALLOUT_KEY = 'heypantry.operatorCalloutMinimized'
 
 export type LayerId = 'grid' | 'annotations' | 'cameraFov' | 'coverage' | 'frustum' | 'trail' | 'zones' | 'proximity' | 'labels' | 'truth'
@@ -75,6 +78,8 @@ export interface AppState {
   calibrationMarkerId: string | null
   /** Guided floor setup: the next click in the camera image places this marker. */
   floorPickId: string | null
+  /** Panel filling the browser window, if any. */
+  maximized: PanelId | null
   /** Surface selected for projector-to-surface calibration. */
   calibrationSurfaceId: string | null
   /** Drag-to-place editing of cabinets, camera and projector in the 3D twin. */
@@ -115,6 +120,7 @@ export const useApp = create<AppState>()(() => ({
   faults: [],
   calibrationMarkerId: null,
   floorPickId: null,
+  maximized: null,
   calibrationSurfaceId: null,
   layoutEdit: false,
   layoutUndo: [],
@@ -140,7 +146,7 @@ export const app = {
   get: useApp.getState,
   set: useApp.setState,
   setModule(module: ModuleId) {
-    const patch: Partial<AppState> = { module }
+    const patch: Partial<AppState> = { module, maximized: null }
     // modules switch on the layers they are about
     const layers = { ...useApp.getState().layers }
     if (module === 'proximity') {

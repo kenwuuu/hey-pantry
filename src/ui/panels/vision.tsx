@@ -7,6 +7,7 @@ import { PlanView } from '../common/PlanView'
 import { Prov, Readout, Section, Slider, Tiles } from '../common/primitives'
 import { C, fmt } from '../common/theme'
 import { StageTitle } from './Stage'
+import { Maximizable, MaximizeButton } from '../common/Maximizable'
 
 export function VisionPanel() {
   const f = useApp((s) => s.frame)
@@ -88,8 +89,9 @@ export function VisionStage() {
   const cam = cfg.camera.position
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-      <div className="flex min-h-0 flex-col border-r border-line">
+      <Maximizable id="camera" className="flex min-h-0 flex-col border-r border-line">
         <StageTitle
+          action={<MaximizeButton id="camera" />}
           aside={
             <span className="font-mono text-[10.5px] text-fg-mute">
               <span className="text-cyan">▭ bbox MEAS</span> · <span className="text-cyan">+ foot MEAS</span> · <span className="text-teal">◯ track EST</span> · <span className="text-teal">┄ calibrated grid</span> · <span className="text-fg-dim">— true grid</span>
@@ -101,7 +103,7 @@ export function VisionStage() {
         <div className="min-h-0 flex-1">
           <CameraFeed />
         </div>
-      </div>
+      </Maximizable>
       <div className="flex min-h-0 flex-col">
         <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">H: (u,v) → (x,y)</span>}>kitchen floor space</StageTitle>
         <div className="min-h-0 flex-1 p-1.5">

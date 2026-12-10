@@ -11,6 +11,7 @@ import { Btn, NumField, Prov, Readout, Section, Seg } from '../common/primitives
 import { fmt } from '../common/theme'
 import { PATTERNS } from './projection'
 import { StageTitle } from './Stage'
+import { Maximizable, MaximizeButton } from '../common/Maximizable'
 
 type Tab = 'floor' | 'projector' | 'file'
 
@@ -373,12 +374,12 @@ export function CalibrationStage() {
   const surfaceId = useApp((s) => s.calibrationSurfaceId ?? s.frame?.projector.surfaceId ?? null)
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-      <div className="flex min-h-0 flex-col border-r border-line">
-        <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">drag ⊕ markers · <span className="text-rose">residual ×10</span></span>}>floor calibration · camera image</StageTitle>
+      <Maximizable id="camera" className="flex min-h-0 flex-col border-r border-line">
+        <StageTitle action={<MaximizeButton id="camera" />} aside={<span className="font-mono text-[10.5px] text-fg-mute">drag ⊕ markers · <span className="text-rose">residual ×10</span></span>}>floor calibration · camera image</StageTitle>
         <div className="min-h-0 flex-1">
           <CameraFeed markers editable />
         </div>
-      </div>
+      </Maximizable>
       <div className="flex min-h-0 flex-col">
         <StageTitle aside={<span className="font-mono text-[10.5px] text-fg-mute">drag corners to correct warp</span>}>surface warp · {surfaceId ?? '∅'}</StageTitle>
         <div className="min-h-0 flex-1">

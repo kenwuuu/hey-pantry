@@ -18,6 +18,7 @@ import { FloorInteraction, ProximityLines, SimBody, TrackMarker, Trail } from '.
 import { ProjectorRig } from './scene/ProjectorRig'
 import { Zones } from './scene/Zones'
 import { LayoutEditor } from './scene/LayoutEditor'
+import { Maximizable, MaximizeButton } from '../common/Maximizable'
 
 const LAYERS: { id: LayerId; label: string; title: string }[] = [
   { id: 'grid', label: 'Grid', title: 'Floor grid (0.1 m / 0.5 m) and kitchen axes' },
@@ -46,12 +47,14 @@ export function TwinViewport() {
   const layers = useApp((s) => s.layers)
   const view = useApp((s) => s.view.preset)
   const sim = useApp((s) => s.providerKind === 'simulation')
-  const split = useApp((s) => hasStage(s.module))
+  const max = useApp((s) => s.maximized === 'twin')
+  const split = useApp((s) => hasStage(s.module)) && !max
   useKeyboardWalk(sim)
   useLayoutKeys()
 
   return (
-    <div className="scene-bg relative h-full w-full">
+    <Maximizable id="twin" className="relative h-full w-full">
+      <div className="scene-bg relative h-full w-full flex-1">
       <Canvas camera={{ position: [7, 4.5, 7.5], fov: 38, near: 0.02, far: 80 }} dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
         <fog attach="fog" args={['#0f2a42', 10, 26]} />
         <hemisphereLight args={['#bfe3ff', '#0a1a2a', 1.25]} />
@@ -89,6 +92,7 @@ export function TwinViewport() {
         <LayoutToggle />
         <div className="flex-1" />
         <SelectionBadge />
+        <MaximizeButton id="twin" className="h-[30px] w-[30px] border border-line-strong/80 bg-ink-900/80 backdrop-blur" />
       </div>
 
       <SceneTitle compact={split} />
@@ -112,7 +116,8 @@ export function TwinViewport() {
           drag orbit · right-drag pan · scroll zoom{sim ? ' · click floor walk · drag body place · WASD walk · Q/E turn' : ''}
         </div>
       </div>
-    </div>
+      </div>
+    </Maximizable>
   )
 }
 

@@ -117,6 +117,23 @@ export function markersFromCamera(cfg: Omit<KitchenConfig, 'floorCalibration'>, 
   })
 }
 
+/**
+ * A camera edit, with the floor markers kept consistent with it. Placeholder
+ * markers are re-derived from the new camera. Markers clicked on a real image
+ * keep their floor spots; a resolution change rescales their pixels, since the
+ * same view is now sampled at a different size.
+ */
+export function withCamera(before: KitchenConfig, camera: KitchenConfig['camera']): KitchenConfig {
+  const base = { ...before, camera }
+  if (!before.floorCalibrationMeasured) {
+    return { ...base, floorCalibration: markersFromCamera(base, before.floorCalibration.map((m) => ({ id: m.id, x: m.floor.x, y: m.floor.y }))) }
+  }
+  const sx = camera.resolution.width / before.camera.resolution.width
+  const sy = camera.resolution.height / before.camera.resolution.height
+  if (sx === 1 && sy === 1) return base
+  return { ...base, floorCalibration: before.floorCalibration.map((m) => ({ ...m, image: { u: m.image.u * sx, v: m.image.v * sy } })) }
+}
+
 export function createDefaultKitchen(): KitchenConfig {
   return { ...structuredClone(base), floorCalibration: markersFromCamera(base) }
 }

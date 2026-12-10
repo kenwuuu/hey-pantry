@@ -13,7 +13,7 @@ import type {
   WallSurfaceSpec,
 } from '../../contracts/kitchen'
 import { WALL_SURFACE_ID } from '../../contracts/kitchen'
-import { createDefaultKitchen } from '../../config/defaultKitchen'
+import { createDefaultKitchen, withCamera } from '../../config/defaultKitchen'
 import { buildCameraModel } from '../../spatial/camera'
 import { wallLength } from '../../spatial/layout'
 import { aimImageCenter, fixedProjectorAim, isMotorizedProjector } from '../../spatial/projector'
@@ -818,7 +818,7 @@ function CameraTab() {
   const [cfg, set] = useSpec()
   const L = useLen()
   const cam = cfg.camera
-  const setCam = (p: Partial<typeof cam>) => set({ ...cfg, camera: { ...cam, ...p } })
+  const setCam = (p: Partial<typeof cam>) => set(withCamera(cfg, { ...cam, ...p }))
   const model = useMemo(() => buildCameraModel(cam), [cam])
   const cov = useMemo(() => cameraCoverage(cfg), [cfg])
   const res = `${cam.resolution.width}x${cam.resolution.height}`

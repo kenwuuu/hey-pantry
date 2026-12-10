@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createDefaultKitchen } from '../config/defaultKitchen'
+import { createDefaultKitchen, withCamera } from '../config/defaultKitchen'
+import { applyHomography, estimateHomography } from '../spatial/homography'
 import type { SystemEvent } from '../contracts/events'
 import type { KitchenConfig } from '../contracts/kitchen'
 import type { ProviderListeners } from '../contracts/provider'
@@ -49,6 +50,31 @@ describe('simulation pipeline', () => {
     expect(e).toBeLessThan(0.12)
     expect(f.health.camera.fps).toBeGreaterThanOrEqual(28)
     h.sim.stop()
+  })
+
+  it('the estimate does not depend on the camera resolution', () => {
+    for (const [width, height] of [[640, 360], [1920, 1080]]) {
+      const cfg = withCamera(demoConfig, { ...demoConfig.camera, resolution: { width, height } })
+      const h = harness(cfg)
+      vi.advanceTimersByTime(3000)
+      const f = h.last()
+      expect(f.track.status).toBe('confirmed')
+      expect(Math.hypot(f.track.position!.x - f.truth!.position.x, f.track.position!.y - f.truth!.position.y)).toBeLessThan(0.12)
+      h.sim.stop()
+    }
+  })
+
+  it('a resolution change keeps measured markers on the same floor spots', () => {
+    const measured = { ...demoConfig, floorCalibrationMeasured: true }
+    const cfg = withCamera(measured, { ...demoConfig.camera, resolution: { width: 640, height: 360 } })
+    const before = estimateHomography(measured.floorCalibration.map((m) => ({ x: m.image.u, y: m.image.v })), measured.floorCalibration.map((m) => m.floor))!
+    const after = estimateHomography(cfg.floorCalibration.map((m) => ({ x: m.image.u, y: m.image.v })), cfg.floorCalibration.map((m) => m.floor))!
+    const a = applyHomography(before, { x: 900, y: 500 })!
+    const b = applyHomography(after, { x: 450, y: 250 })!
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-9)
+    // moving a measured camera's model does not overwrite what was clicked
+    const moved = withCamera(measured, { ...demoConfig.camera, position: { ...demoConfig.camera.position, x: 0.5 } })
+    expect(moved.floorCalibration).toEqual(measured.floorCalibration)
   })
 
   it('walking to a cabinet moves the projection there, with dwell and slew', () => {

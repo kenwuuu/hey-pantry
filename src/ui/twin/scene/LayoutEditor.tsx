@@ -2,7 +2,7 @@ import { Edges } from '@react-three/drei'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { markersFromCamera } from '../../../config/defaultKitchen'
+import { withCamera } from '../../../config/defaultKitchen'
 import type { Vec2, Vec3 } from '../../../contracts/geometry'
 import type { CabinetSpec, KitchenConfig } from '../../../contracts/kitchen'
 import { toThree } from '../../../spatial/frames'
@@ -334,13 +334,6 @@ function DropLine({ height, color }: { height: number; color: string }) {
       </mesh>
     </>
   )
-}
-
-function withCamera(before: KitchenConfig, camera: KitchenConfig['camera']): KitchenConfig {
-  // Placeholder geometry: describing where the camera is also re-derives where
-  // the floor markers appear in its image (a real install re-clicks them).
-  const base = { ...before, camera }
-  return { ...base, floorCalibration: markersFromCamera(base, before.floorCalibration.map((m) => ({ id: m.id, x: m.floor.x, y: m.floor.y }))) }
 }
 
 function CameraHandles({ setReadout }: { setReadout: SetReadout }) {

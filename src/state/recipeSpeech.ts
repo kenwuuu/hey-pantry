@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { recipeDefinition } from '../config/recipe'
+import { isGathering, recipeDefinition, recipeIngredients } from '../config/recipe'
 import { app, useApp } from './store'
 
 const supported = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
@@ -8,7 +8,13 @@ export const useRecipeSpeech = create(() => ({ supported, automatic: false, spea
 let active: SpeechSynthesisUtterance | null = null
 
 function instruction(state: ReturnType<typeof app.get>): string | undefined {
-  return state.recipe ? recipeDefinition(state.recipe).steps[state.recipe.stepIndex]?.instruction : undefined
+  if (!state.recipe) return undefined
+  const recipe = recipeDefinition(state.recipe)
+  if (isGathering(state.recipe)) {
+    const list = recipeIngredients(recipe).map((i) => (i.amount ? `${i.amount} ${i.name}` : i.name)).join(', ')
+    return `Gather the ingredients for ${recipe.title}: ${list}.`
+  }
+  return recipe.steps[state.recipe.stepIndex]?.instruction
 }
 
 export function stopReadingRecipe() {
@@ -53,6 +59,6 @@ useApp.subscribe((state, previous) => {
     return
   }
   if (!useRecipeSpeech.getState().automatic) return
-  if (state.recipe.recipeId !== previous.recipe?.recipeId || state.recipe.stepIndex !== previous.recipe.stepIndex ||
+  if (state.recipe.recipeId !== previous.recipe?.recipeId || state.recipe.stepIndex !== previous.recipe.stepIndex || state.recipe.phase !== previous.recipe.phase ||
     instruction(state) !== instruction(previous)) readRecipeStep()
 })

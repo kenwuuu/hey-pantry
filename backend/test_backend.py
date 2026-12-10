@@ -9,7 +9,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from .app import create_app
-from .recipes import DEMO_RECIPE
+from .inventory import InventoryStore
+from .recipes import DEMO_RECIPE, RecipeStore
 
 
 ITEM = {
@@ -83,26 +84,25 @@ class BackendTests(TestCase):
             with client.websocket_connect('/ws/telemetry') as first, client.websocket_connect('/ws/telemetry') as second:
                 for socket in (first, second):
                     self.receive_type(socket, 'hello')
-                    self.assertEqual(self.receive_type(socket, 'recipe')['progress'], {**initial, 'stepIndex': 0})
+                    self.assertEqual(self.receive_type(socket, 'recipe')['progress'], {**initial, 'phase': 'gather', 'stepIndex': 0})
 
-                send(first, 'recipe.next')
-                send(first, 'recipe.next')
+                # gather → step 1 → step 2 → step 3
+                for _ in range(3):
+                    send(first, 'recipe.next')
                 for socket in (first, second):
-                    progress = self.receive_type(socket, 'recipe')['progress']
-                    if progress['stepIndex'] == 1:
-                        progress = self.receive_type(socket, 'recipe')['progress']
-                    self.assertEqual(progress['stepIndex'], 2)
+                    seen = [self.receive_type(socket, 'recipe')['progress'] for _ in range(3)]
+                    self.assertEqual([(p['phase'], p['stepIndex']) for p in seen], [('cook', 0), ('cook', 1), ('cook', 2)])
 
                 for repeat_id in (1, 2):
                     send(second, 'recipe.repeat')
                     for socket in (first, second):
                         self.assertEqual(self.receive_type(socket, 'recipe')['progress'], {
-                            **initial, 'stepIndex': 2, 'repeatId': repeat_id,
+                            **initial, 'phase': 'cook', 'stepIndex': 2, 'repeatId': repeat_id,
                         })
 
                 send(second, 'recipe.previous')
                 for socket in (first, second):
-                    self.assertEqual(self.receive_type(socket, 'recipe')['progress'], {**initial, 'stepIndex': 1})
+                    self.assertEqual(self.receive_type(socket, 'recipe')['progress'], {**initial, 'phase': 'cook', 'stepIndex': 1})
 
             with client.websocket_connect('/ws/telemetry') as reconnected:
                 self.receive_type(reconnected, 'hello')
@@ -126,6 +126,34 @@ class BackendTests(TestCase):
             socket.send_json({'v': 1, 'type': 'command', 'command': {'type': 'recipe.repeat'}})
             self.assertEqual(self.receive_type(socket, 'recipe')['progress']['stepIndex'], last)
 
+    def test_recipes_start_by_gathering_ingredients(self):
+        def phase_after(socket, command):
+            socket.send_json({'v': 1, 'type': 'command', 'command': command})
+            progress = self.receive_type(socket, 'recipe')['progress']
+            return progress['phase'], progress['stepIndex']
+
+        with TestClient(create_app()) as client, client.websocket_connect('/ws/telemetry') as socket:
+            self.receive_type(socket, 'hello')
+            self.assertEqual(self.receive_type(socket, 'recipe')['progress']['phase'], 'gather')
+            self.assertEqual(phase_after(socket, {'type': 'recipe.previous'}), ('gather', 0))
+            self.assertEqual(phase_after(socket, {'type': 'recipe.next'}), ('cook', 0))
+            self.assertEqual(phase_after(socket, {'type': 'recipe.previous'}), ('gather', 0))
+            self.assertEqual(phase_after(socket, {'type': 'recipe.setStep', 'stepIndex': 2}), ('cook', 2))
+            self.assertEqual(phase_after(socket, {'type': 'recipe.gather'}), ('gather', 0))
+
+    def test_sessions_saved_before_the_gather_phase_keep_cooking(self):
+        store = InventoryStore(self.database)
+        with closing(sqlite3.connect(self.database)) as connection:
+            connection.executescript('''
+                CREATE TABLE cooking_session (
+                  id INTEGER PRIMARY KEY CHECK (id = 1), recipe_json TEXT NOT NULL,
+                  step_index INTEGER NOT NULL CHECK (step_index >= 0));
+            ''')
+            connection.execute('INSERT INTO cooking_session VALUES (1, ?, 2)', (DEMO_RECIPE.model_dump_json(),))
+            connection.commit()
+        store.initialize()
+        self.assertEqual(RecipeStore(store).load()[1:], (2, 'cook'))
+
     def test_custom_recipe_and_position_survive_server_restart(self):
         recipe = {'id': 'tea', 'title': 'Tea', 'steps': [{'instruction': 'Boil water.'}, {'instruction': 'Steep.'}]}
         with TestClient(create_app()) as client, client.websocket_connect('/ws/telemetry') as socket:
@@ -136,8 +164,10 @@ class BackendTests(TestCase):
             self.assertEqual(received['recipeId'], 'tea')
             self.assertEqual(received['stepIndex'], 0)
             self.assertEqual(received['definition']['steps'][1]['index'], 1)
-            socket.send_json({'v': 1, 'type': 'command', 'command': {'type': 'recipe.next'}})
-            self.assertEqual(self.receive_type(socket, 'recipe')['progress']['stepIndex'], 1)
+            self.assertEqual(received['phase'], 'gather')
+            for expected in (0, 1):
+                socket.send_json({'v': 1, 'type': 'command', 'command': {'type': 'recipe.next'}})
+                self.assertEqual(self.receive_type(socket, 'recipe')['progress']['stepIndex'], expected)
             recipe['title'] = 'Green tea'
             socket.send_json({'v': 1, 'type': 'command', 'command': {'type': 'recipe.load', 'recipe': recipe}})
             saved = self.receive_type(socket, 'recipe')['progress']

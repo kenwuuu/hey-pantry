@@ -29,7 +29,9 @@ CREATE INDEX IF NOT EXISTS inventory_item_name ON inventory_item(name COLLATE NO
 CREATE TABLE IF NOT EXISTS cooking_session (
   id          INTEGER PRIMARY KEY CHECK (id = 1),
   recipe_json TEXT NOT NULL,
-  step_index  INTEGER NOT NULL CHECK (step_index >= 0)
+  step_index  INTEGER NOT NULL CHECK (step_index >= 0),
+  -- 'gather': collecting ingredients before step one; 'cook': working through the steps.
+  phase       TEXT NOT NULL DEFAULT 'gather' CHECK (phase IN ('gather', 'cook'))
 );
 
 -- Append-only audit of quantity changes (voice or UI), for reconciling stock.

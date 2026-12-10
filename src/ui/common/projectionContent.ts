@@ -1,5 +1,5 @@
 import { RECIPE_ACCENTS, type ProjectionStyle } from '../../config/projectionStyle'
-import type { Recipe } from '../../contracts/recipe'
+import type { Recipe, RecipeIngredient } from '../../contracts/recipe'
 import type { TestPattern } from '../../contracts/telemetry'
 
 export interface LocateCue {
@@ -13,6 +13,8 @@ export interface LocateCue {
 export interface ContentSpec {
   recipe: Recipe
   stepIndex: number
+  /** Whole-recipe ingredient list while gathering (before step one); null while cooking. */
+  gather: RecipeIngredient[] | null
   repeatId?: number
   surfaceLabel: string
   /** Physical size of the content rectangle, metres. */
@@ -24,6 +26,9 @@ export interface ContentSpec {
   locations: Record<string, string>
   style: ProjectionStyle
 }
+
+const mono = (px: number, weight = 500) => `${weight} ${px}px "IBM Plex Mono", ui-monospace, Menlo, monospace`
+const sans = (px: number, weight = 500) => `${weight} ${px}px "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif`
 
 const FG = '#f1f5f9'
 const DIM = '#7b8794'
@@ -60,11 +65,15 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
     return
   }
 
+  if (s.gather) {
+    drawGatherList(ctx, W, H, s)
+    ctx.restore()
+    return
+  }
+
   const pad = W * 0.07
   const step = s.recipe.steps[s.stepIndex]
   const n = s.recipe.steps.length
-  const mono = (px: number, weight = 500) => `${weight} ${px}px "IBM Plex Mono", ui-monospace, Menlo, monospace`
-  const sans = (px: number, weight = 500) => `${weight} ${px}px "Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif`
   const instructionFont = s.style.font === 'mono' ? mono : sans
   const accent = RECIPE_ACCENTS[s.style.accent]
   const timer = s.style.showTimer ? step?.durationS : undefined
@@ -166,6 +175,70 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
   ctx.textAlign = 'right'
   ctx.fillText(s.surfaceLabel, W - pad, H - pad * 0.6)
   ctx.restore()
+}
+
+/**
+ * Gathering: every ingredient of the recipe in one list, with where it is
+ * stored, so it can be collected before step one. Two columns when one
+ * column would make the text too small.
+ */
+function drawGatherList(ctx: CanvasRenderingContext2D, W: number, H: number, s: ContentSpec) {
+  const pad = W * 0.07
+  const accent = RECIPE_ACCENTS[s.style.accent]
+  const items = s.gather ?? []
+
+  const hSize = Math.max(10, W * 0.04)
+  ctx.font = mono(hSize, 600)
+  ctx.fillStyle = accent
+  ctx.textBaseline = 'top'
+  const label = `GATHER · ${items.length} INGREDIENTS`
+  ctx.fillText(label, pad, pad)
+  ctx.fillStyle = DIM
+  ctx.textAlign = 'right'
+  ctx.fillText(s.recipe.title.toUpperCase(), W - pad, pad, W - 3 * pad - ctx.measureText(label).width)
+  ctx.textAlign = 'left'
+  const top = pad + hSize * 1.6
+  ctx.fillStyle = accent
+  ctx.fillRect(pad, top, W - pad * 2, Math.max(2, W * 0.006))
+
+  const listTop = top + hSize * 0.9
+  const bottom = H - pad
+  const rowGap = 1.45
+  const fit = (cols: number) => Math.min(W * 0.05 * s.style.textScale, (bottom - listTop) / (Math.ceil(items.length / cols) * rowGap))
+  const minReadable = W * 0.032
+  const cols = items.length > 1 && fit(1) < minReadable ? 2 : 1
+  const size = Math.max(8, fit(cols))
+  const colGap = pad * 0.6
+  const colW = (W - pad * 2 - colGap * (cols - 1)) / cols
+  const perCol = Math.ceil(items.length / cols)
+
+  items.forEach((ing, i) => {
+    const x = pad + Math.floor(i / perCol) * (colW + colGap)
+    const y = listTop + (i % perCol) * size * rowGap
+    const loc = s.locations[ing.name.toLowerCase()]
+    ctx.font = mono(size * 0.8, 600)
+    const locW = loc ? ctx.measureText(loc).width + size * 0.6 : 0
+    if (loc) {
+      ctx.fillStyle = accent
+      ctx.textAlign = 'right'
+      ctx.fillText(loc, x + colW, y + size * 0.12)
+      ctx.textAlign = 'left'
+    }
+    ctx.font = sans(size, 600)
+    ctx.fillStyle = FG
+    const nameW = Math.min(ctx.measureText(ing.name).width, colW - locW)
+    ctx.fillText(ing.name, x, y, colW - locW)
+    if (ing.amount && nameW + size < colW - locW) {
+      ctx.font = mono(size * 0.8, 500)
+      ctx.fillStyle = DIM
+      ctx.fillText(ing.amount, x + nameW + size * 0.5, y + size * 0.12, colW - locW - nameW - size * 0.5)
+    }
+  })
+
+  ctx.font = mono(Math.max(8, W * 0.028), 500)
+  ctx.fillStyle = '#ffffff40'
+  ctx.textAlign = 'right'
+  ctx.fillText(s.surfaceLabel, W - pad, H - pad * 0.6)
 }
 
 function drawPattern(ctx: CanvasRenderingContext2D, W: number, H: number, pxPerM: number, p: TestPattern) {

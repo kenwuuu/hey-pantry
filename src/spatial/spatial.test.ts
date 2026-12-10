@@ -10,6 +10,8 @@ import { computeProximity } from './proximity'
 import { overlappingCabinets, placeCabinet, placeDevice } from './layout'
 import { bestCandidate, comfortPenalty, withoutVisibilityRules } from './proximity'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
+import { DEMO_RECIPE, recipeIngredients } from '../config/recipe'
+import { seedInventory } from '../config/seedInventory'
 import type { InventoryItem } from '../contracts/inventory'
 import { initialSelection, stepSelection } from './selection'
 import { initialRasterQuad, isRasterQuad, rasterMappingFor, translateRasterQuad } from './rasterMapping'
@@ -115,6 +117,36 @@ describe('manual projector raster mapping', () => {
     expect(rasterMappingFor(imported, 'U1')).toEqual(valid)
     expect(rasterMappingFor(imported, 'U2')).toBeUndefined()
     expect(rasterMappingFor({ ...imported, projector: { ...imported.projector, resolution: { width: 1920, height: 1080 } } }, 'U1')).toBeUndefined()
+  })
+})
+
+describe('gathering ingredients', () => {
+  const step = (index: number, ingredients: { name: string; amount: string }[]) => ({ index, instruction: 'x', ingredients })
+
+  it('lists every ingredient once, in first-use order, adding up amounts in the same unit', () => {
+    const recipe = { id: 'r', title: 'r', steps: [
+      step(0, [{ name: 'Vegetable oil', amount: '1 tbsp' }, { name: 'Eggs', amount: '3' }]),
+      step(1, [{ name: 'vegetable oil', amount: '½ tbsp' }, { name: 'Parsley', amount: 'handful' }]),
+      step(2, [{ name: 'Vegetable oil', amount: '1 tbsp' }, { name: 'Parsley', amount: 'to serve' }, { name: 'Salt', amount: '' }]),
+    ] }
+    expect(recipeIngredients(recipe)).toEqual([
+      { name: 'Vegetable oil', amount: '2½ tbsp' },
+      { name: 'Eggs', amount: '3' },
+      { name: 'Parsley', amount: 'handful + to serve' },
+      { name: 'Salt', amount: '' },
+    ])
+  })
+
+  it('the placeholder recipe is shrimp fried rice with one oil row', () => {
+    expect(DEMO_RECIPE.title).toBe('Shrimp fried rice')
+    expect(recipeIngredients(DEMO_RECIPE).find((i) => i.name === 'Vegetable oil')?.amount).toBe('3 tbsp')
+  })
+
+  it('while gathering, the selector hint covers every cabinet holding an ingredient', () => {
+    const items = seedInventory()
+    const all = taskSurfaceIds(DEMO_RECIPE, 0, items, true)
+    expect(all).toEqual(expect.arrayContaining(['U3', 'U4', 'U6', 'P1']))
+    expect(taskSurfaceIds(DEMO_RECIPE, 0, items).length).toBeLessThan(all.length)
   })
 })
 

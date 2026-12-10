@@ -30,6 +30,8 @@ export type ProviderCommand =
   | { type: 'projection.pin'; surfaceId: string | null }
   | { type: 'recipe.setStep'; stepIndex: number }
   | { type: 'recipe.next' | 'recipe.previous' | 'recipe.repeat' }
+  /** Go back to collecting ingredients. */
+  | { type: 'recipe.gather' }
   | { type: 'recipe.load'; recipe: Recipe }
   | { type: 'voice.utterance'; transcript: string }
   | { type: 'lights.set'; on: boolean; brightness: number }

@@ -1,4 +1,4 @@
-import { recipeDefinition } from '../config/recipe'
+import { isGathering, recipeDefinition } from '../config/recipe'
 import type { DataProvider, ProviderKind } from '../contracts/provider'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import { HttpInventoryRepository, LocalInventoryRepository, type InventoryRepository } from '../inventory/repository'
@@ -68,12 +68,12 @@ export function startProvider(kind: ProviderKind) {
   if (s.timeScale !== 1) p.send({ type: 'sim.timeScale', scale: s.timeScale })
 }
 
-/** The selector's recipe hint: re-send the cabinets of the current step whenever step or inventory changes. */
+/** The selector's recipe hint: re-send the cabinets of the current step (all ingredients while gathering) whenever step or inventory changes. */
 let lastTaskKey: string | null = null
 useApp.subscribe((s, prev) => {
   if (!provider || s.providerStatus !== 'running' || !s.recipe) return
   if (s.recipe === prev.recipe && s.inventory === prev.inventory && s.providerStatus === prev.providerStatus && lastTaskKey !== null) return
-  const ids = taskSurfaceIds(recipeDefinition(s.recipe), s.recipe.stepIndex, s.inventory)
+  const ids = taskSurfaceIds(recipeDefinition(s.recipe), s.recipe.stepIndex, s.inventory, isGathering(s.recipe))
   const key = ids.join(',')
   if (key === lastTaskKey && prev.providerStatus === 'running') return
   lastTaskKey = key

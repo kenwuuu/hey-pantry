@@ -56,6 +56,7 @@ export function parseUtterance(raw: string): ParsedIntent {
   if (/^(next|next step|go on|continue|what's next|whats next|done)$/.test(s)) return { name: 'recipe.next', slots: {}, confidence: 0.97 }
   if (/^(back|go back|previous( step)?|last step)$/.test(s)) return { name: 'recipe.previous', slots: {}, confidence: 0.95 }
   if (/^(repeat|say that again|repeat (that|step)|again)$/.test(s)) return { name: 'recipe.repeat', slots: {}, confidence: 0.95 }
+  if (/^((show |back to )?(me )?(the )?ingredients( list)?|gather( (the )?ingredients)?|what do i need)$/.test(s)) return { name: 'recipe.gather', slots: {}, confidence: 0.93 }
   if ((m = s.match(/^(?:go to |show |jump to )?step (\w+)$/)) || (m = s.match(/^(?:go to |show )the (\w+) step$/))) {
     const n = toNumber(m[1]) ?? STEP_ORDINALS[m[1]] ?? null
     if (n !== null) return { name: 'recipe.goto', slots: { step: n }, confidence: 0.93 }

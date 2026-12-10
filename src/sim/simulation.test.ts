@@ -180,12 +180,33 @@ describe('simulation pipeline', () => {
   it('keeps recipe playback in sync for manual controls', () => {
     const h = harness()
     h.sim.send({ type: 'recipe.next' })
+    h.sim.send({ type: 'recipe.next' })
     h.sim.send({ type: 'recipe.repeat' })
     h.sim.send({ type: 'recipe.repeat' })
     h.sim.send({ type: 'recipe.previous' })
-    expect(h.recipes.map(({ stepIndex, repeatId }) => [stepIndex, repeatId])).toEqual([
-      [0, undefined], [1, undefined], [1, 1], [1, 2], [0, undefined],
+    expect(h.recipes.map(({ phase, stepIndex, repeatId }) => [phase, stepIndex, repeatId])).toEqual([
+      ['gather', 0, undefined], ['cook', 0, undefined], ['cook', 1, undefined], ['cook', 1, 1], ['cook', 1, 2], ['cook', 0, undefined],
     ])
+    h.sim.stop()
+  })
+
+  it('starts each recipe by gathering ingredients, and steps back to it from step one', () => {
+    const h = harness()
+    const at = () => { const r = h.recipes.at(-1)!; return [r.phase, r.stepIndex] }
+    expect(at()).toEqual(['gather', 0])
+    h.sim.send({ type: 'recipe.previous' })
+    expect(at()).toEqual(['gather', 0])
+    h.sim.send({ type: 'recipe.next' })
+    expect(at()).toEqual(['cook', 0])
+    h.sim.send({ type: 'recipe.previous' })
+    expect(at()).toEqual(['gather', 0])
+    h.sim.send({ type: 'recipe.setStep', stepIndex: 3 })
+    expect(at()).toEqual(['cook', 3])
+    h.sim.send({ type: 'recipe.gather' })
+    expect(at()).toEqual(['gather', 0])
+    h.sim.send({ type: 'recipe.setStep', stepIndex: 2 })
+    h.sim.send({ type: 'recipe.load', recipe: { id: 'tea', title: 'Tea', steps: [{ index: 0, instruction: 'Steep.', ingredients: [] }] } })
+    expect(at()).toEqual(['gather', 0])
     h.sim.stop()
   })
 
@@ -193,14 +214,14 @@ describe('simulation pipeline', () => {
     const h = harness()
     h.sim.send({ type: 'sim.setTarget', target: { x: 1.05, y: 1.2 } })
     vi.advanceTimersByTime(4000)
-    const before = (await h.repo.list()).find((i) => i.name === 'Basmati rice')!.quantity
-    h.sim.send({ type: 'voice.utterance', transcript: 'used 200 grams of basmati rice' })
+    const before = (await h.repo.list()).find((i) => i.name === 'Jasmine rice')!.quantity
+    h.sim.send({ type: 'voice.utterance', transcript: 'used 200 grams of jasmine rice' })
     h.sim.send({ type: 'voice.utterance', transcript: 'where is the cumin' })
     h.sim.send({ type: 'voice.utterance', transcript: 'next step' })
     h.sim.send({ type: 'voice.utterance', transcript: 'dim the lights to 20 percent' })
     h.sim.send({ type: 'voice.utterance', transcript: 'sing me a song' })
     await vi.advanceTimersByTimeAsync(100)
-    const after = (await h.repo.list()).find((i) => i.name === 'Basmati rice')!.quantity
+    const after = (await h.repo.list()).find((i) => i.name === 'Jasmine rice')!.quantity
     expect(after).toBeCloseTo(before - 0.2, 6)
     expect(h.voice.map((v) => v.status)).toEqual(['executed', 'executed', 'executed', 'executed', 'rejected'])
     expect(h.last().selection.highlightId).toBe('U3')
@@ -214,6 +235,8 @@ describe('intent parser', () => {
   it.each([
     ['next step', 'recipe.next'],
     ['go to step three', 'recipe.goto'],
+    ['show the ingredients', 'recipe.gather'],
+    ['what do i need', 'recipe.gather'],
     ["where's the smoked paprika", 'inventory.locate'],
     ['add two cans of chickpeas to P1', 'inventory.add'],
     ["we're out of olive oil", 'inventory.use'],
@@ -226,6 +249,6 @@ describe('intent parser', () => {
   })
   it('extracts amounts and units', () => {
     expect(parseUtterance('add two cans of chickpeas to P1').slots).toEqual({ item: 'chickpeas', qty: 2, unit: 'pcs', location: 'P1' })
-    expect(parseUtterance('used 200 grams of basmati rice').slots).toEqual({ item: 'basmati rice', qty: 200, unit: 'g' })
+    expect(parseUtterance('used 200 grams of jasmine rice').slots).toEqual({ item: 'jasmine rice', qty: 200, unit: 'g' })
   })
 })

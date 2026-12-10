@@ -1,0 +1,62 @@
+{
+  "id": "shrimp-fried-rice",
+  "title": "Shrimp fried rice",
+  "steps": [
+    {
+      "index": 0,
+      "instruction": "Pat the shrimp dry and season with salt and white pepper. Beat the eggs in a small bowl.",
+      "ingredients": [
+        { "name": "Shrimp", "amount": "450 g" },
+        { "name": "Sea salt", "amount": "½ tsp" },
+        { "name": "White pepper", "amount": "¼ tsp" },
+        { "name": "Eggs", "amount": "3" }
+      ]
+    },
+    {
+      "index": 1,
+      "instruction": "Heat 1 tbsp oil in a wok over high heat. Scramble the eggs until just set, then set them aside.",
+      "ingredients": [{ "name": "Vegetable oil", "amount": "1 tbsp" }],
+      "durationS": 60
+    },
+    {
+      "index": 2,
+      "instruction": "Add 1 tbsp oil and sear the shrimp until pink, about a minute a side. Set aside with the eggs.",
+      "ingredients": [{ "name": "Vegetable oil", "amount": "1 tbsp" }],
+      "durationS": 120
+    },
+    {
+      "index": 3,
+      "instruction": "Add the last of the oil, then the onion and garlic. Stir-fry until fragrant.",
+      "ingredients": [
+        { "name": "Vegetable oil", "amount": "1 tbsp" },
+        { "name": "Yellow onion", "amount": "½" },
+        { "name": "Garlic", "amount": "3 cloves" }
+      ],
+      "durationS": 60
+    },
+    {
+      "index": 4,
+      "instruction": "Add the cold rice, breaking up any clumps. Spread it out and let it toast without stirring.",
+      "ingredients": [{ "name": "Jasmine rice", "amount": "4 cups cooked" }],
+      "durationS": 180
+    },
+    {
+      "index": 5,
+      "instruction": "Stir in the peas and carrots, then the soy sauce and oyster sauce. Toss until hot.",
+      "ingredients": [
+        { "name": "Frozen peas and carrots", "amount": "1 cup" },
+        { "name": "Soy sauce", "amount": "3 tbsp" },
+        { "name": "Oyster sauce", "amount": "1 tbsp" }
+      ],
+      "durationS": 120
+    },
+    {
+      "index": 6,
+      "instruction": "Fold in the shrimp and eggs. Finish with sesame oil and green onions, and serve.",
+      "ingredients": [
+        { "name": "Sesame oil", "amount": "1 tsp" },
+        { "name": "Green onions", "amount": "3" }
+      ]
+    }
+  ]
+}

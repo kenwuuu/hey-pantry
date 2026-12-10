@@ -37,7 +37,7 @@ class Recipe(BaseModel):
 
 
 DEMO_RECIPE = Recipe.model_validate_json(
-    (Path(__file__).resolve().parents[1] / 'src/config/shakshuka.json').read_bytes(),
+    (Path(__file__).resolve().parents[1] / 'src/config/shrimp-fried-rice.json').read_bytes(),
 )
 
 
@@ -45,17 +45,18 @@ class RecipeStore:
     def __init__(self, database: InventoryStore):
         self.database = database
 
-    def load(self) -> tuple[Recipe, int]:
+    def load(self) -> tuple[Recipe, int, str]:
         with closing(self.database.connect()) as connection:
-            row = connection.execute('SELECT recipe_json, step_index FROM cooking_session WHERE id = 1').fetchone()
+            row = connection.execute('SELECT recipe_json, step_index, phase FROM cooking_session WHERE id = 1').fetchone()
         if row is None:
-            return DEMO_RECIPE, 0
+            return DEMO_RECIPE, 0, 'gather'
         recipe = Recipe.model_validate_json(row['recipe_json'])
-        return recipe, min(row['step_index'], len(recipe.steps) - 1)
+        return recipe, min(row['step_index'], len(recipe.steps) - 1), row['phase']
 
-    def save(self, recipe: Recipe, step_index: int) -> None:
+    def save(self, recipe: Recipe, step_index: int, phase: str) -> None:
         with closing(self.database.connect()) as connection, connection:
             connection.execute('''
-                INSERT INTO cooking_session (id, recipe_json, step_index) VALUES (1, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET recipe_json = excluded.recipe_json, step_index = excluded.step_index
-            ''', (recipe.model_dump_json(), step_index))
+                INSERT INTO cooking_session (id, recipe_json, step_index, phase) VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    recipe_json = excluded.recipe_json, step_index = excluded.step_index, phase = excluded.phase
+            ''', (recipe.model_dump_json(), step_index, phase))

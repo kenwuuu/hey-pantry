@@ -1,4 +1,5 @@
 import { DEMO_RECIPE } from '../config/recipe'
+import type { RecipePhase } from '../contracts/recipe'
 import type { EventKind, EventLevel, SystemEvent } from '../contracts/events'
 import type { Mat3 } from '../contracts/geometry'
 import type { InventoryItem } from '../contracts/inventory'
@@ -74,6 +75,8 @@ export class SimulationProvider implements DataProvider {
 
   private faults = new Set<FaultId>()
   private stepIndex = 0
+  /** A recipe starts by collecting its ingredients. */
+  private phase: RecipePhase = 'gather'
   private recipe = DEMO_RECIPE
   private repeatId = 0
   private lastCoordAt = -1e9
@@ -123,22 +126,27 @@ export class SimulationProvider implements DataProvider {
         this.pin(cmd.surfaceId, 'operator')
         break
       case 'recipe.setStep':
-        this.setStep(cmd.stepIndex, 'operator')
+        this.setStep('cook', cmd.stepIndex, 'operator')
         break
       case 'recipe.load': {
-        const step = cmd.recipe.id === this.recipe.id ? this.stepIndex : 0
+        const same = cmd.recipe.id === this.recipe.id
         this.recipe = cmd.recipe
-        this.setStep(step, 'operator')
+        this.setStep(same ? this.phase : 'gather', same ? this.stepIndex : 0, 'operator')
         break
       }
+      case 'recipe.gather':
+        this.setStep('gather', 0, 'operator')
+        break
       case 'recipe.next':
-        this.setStep(this.stepIndex + 1, 'operator')
+        if (this.phase === 'gather') this.setStep('cook', 0, 'operator')
+        else this.setStep('cook', this.stepIndex + 1, 'operator')
         break
       case 'recipe.previous':
-        this.setStep(this.stepIndex - 1, 'operator')
+        if (this.phase === 'cook' && this.stepIndex === 0) this.setStep('gather', 0, 'operator')
+        else this.setStep(this.phase, this.stepIndex - 1, 'operator')
         break
       case 'recipe.repeat':
-        this.setStep(this.stepIndex, 'operator', true)
+        this.setStep(this.phase, this.stepIndex, 'operator', true)
         break
       case 'selection.context':
         this.taskSurfaceIds = cmd.taskSurfaceIds
@@ -441,16 +449,24 @@ export class SimulationProvider implements DataProvider {
     return true
   }
 
-  private setStep(i: number, by: string, repeat = false) {
+  private setStep(phase: RecipePhase, i: number, by: string, repeat = false) {
     const n = this.recipe.steps.length
-    this.stepIndex = clamp(i, 0, n - 1)
+    this.phase = phase
+    this.stepIndex = phase === 'gather' ? 0 : clamp(i, 0, n - 1)
     this.reportRecipe(repeat)
+    if (phase === 'gather') {
+      this.emit('command', 'info', 'recipe', repeat ? 'Repeated ingredient list' : 'Gather ingredients', { by, step: 0 })
+      return
+    }
     const label = repeat ? 'Repeated step' : 'Recipe step'
     this.emit('command', 'info', 'recipe', `${label} ${this.stepIndex + 1}/${n}`, { by, step: this.stepIndex + 1 })
   }
 
   private reportRecipe(repeat = false) {
-    this.l.recipe({ recipeId: this.recipe.id, stepIndex: this.stepIndex, definition: this.recipe, ...(repeat ? { repeatId: ++this.repeatId } : {}) })
+    this.l.recipe({
+      recipeId: this.recipe.id, phase: this.phase, stepIndex: this.stepIndex, definition: this.recipe,
+      ...(repeat ? { repeatId: ++this.repeatId } : {}),
+    })
   }
 
   private setLights(on: boolean, brightness: number, by: string): boolean {
@@ -513,21 +529,32 @@ export class SimulationProvider implements DataProvider {
     const n = this.recipe.steps.length
     switch (intent.name) {
       case 'recipe.next':
+        if (this.phase === 'gather') {
+          this.setStep('cook', 0, 'voice')
+          return { ok: true, action: `step → 1/${n}` }
+        }
         if (this.stepIndex >= n - 1) return { ok: false, action: 'none', detail: 'Already at final step' }
-        this.setStep(this.stepIndex + 1, 'voice')
+        this.setStep('cook', this.stepIndex + 1, 'voice')
         return { ok: true, action: `step → ${this.stepIndex + 1}/${n}` }
       case 'recipe.previous':
-        if (this.stepIndex === 0) return { ok: false, action: 'none', detail: 'Already at first step' }
-        this.setStep(this.stepIndex - 1, 'voice')
+        if (this.phase === 'gather') return { ok: false, action: 'none', detail: 'Already at the ingredient list' }
+        if (this.stepIndex === 0) {
+          this.setStep('gather', 0, 'voice')
+          return { ok: true, action: 'gather ingredients' }
+        }
+        this.setStep('cook', this.stepIndex - 1, 'voice')
         return { ok: true, action: `step → ${this.stepIndex + 1}/${n}` }
       case 'recipe.repeat':
-        this.setStep(this.stepIndex, 'voice', true)
-        return { ok: true, action: `re-project step ${this.stepIndex + 1}` }
+        this.setStep(this.phase, this.stepIndex, 'voice', true)
+        return { ok: true, action: this.phase === 'gather' ? 're-project ingredient list' : `re-project step ${this.stepIndex + 1}` }
+      case 'recipe.gather':
+        this.setStep('gather', 0, 'voice')
+        return { ok: true, action: 'gather ingredients' }
       case 'recipe.goto': {
         const req = Number(intent.slots.step)
         const idx = req === -1 ? n - 1 : req - 1
         if (idx < 0 || idx >= n) return { ok: false, action: 'none', detail: `Step ${req} out of range 1–${n}` }
-        this.setStep(idx, 'voice')
+        this.setStep('cook', idx, 'voice')
         return { ok: true, action: `step → ${idx + 1}/${n}` }
       }
       case 'inventory.locate': {

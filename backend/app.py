@@ -24,7 +24,7 @@ from .vision import CameraPipeline, FloorTracker, Kitchen
 DEFAULT_ORIGINS = ','.join(
     f'http://{host}:{port}' for host in ('localhost', '127.0.0.1') for port in (5173, 4173)
 )
-RECIPE_COMMANDS = {'recipe.setStep', 'recipe.next', 'recipe.previous', 'recipe.repeat', 'recipe.load'}
+RECIPE_COMMANDS = {'recipe.setStep', 'recipe.next', 'recipe.previous', 'recipe.repeat', 'recipe.load', 'recipe.gather'}
 
 
 def message(kind: str, **payload) -> dict:
@@ -32,7 +32,7 @@ def message(kind: str, **payload) -> dict:
 
 
 class LiveTelemetry:
-    def __init__(self, kitchen: Kitchen, camera: CameraPipeline | None, recipe_store: RecipeStore, recipe: Recipe, step_index: int):
+    def __init__(self, kitchen: Kitchen, camera: CameraPipeline | None, recipe_store: RecipeStore, recipe: Recipe, step_index: int, phase: str = 'gather'):
         self.kitchen = kitchen
         self.camera = camera
         self.started = monotonic()
@@ -42,7 +42,7 @@ class LiveTelemetry:
         self.recipe_store = recipe_store
         self.recipe_lock = asyncio.Lock()
         self.active_recipe = recipe
-        self.recipe = self.recipe_progress(recipe, step_index)
+        self.recipe = self.recipe_progress(recipe, step_index, phase)
         self.recipe_repeats = 0
         self.frame = None
         self.jpeg = None
@@ -109,8 +109,8 @@ class LiveTelemetry:
             self.changed.notify_all()
 
     @staticmethod
-    def recipe_progress(recipe: Recipe, step: int) -> dict:
-        return {'recipeId': recipe.id, 'stepIndex': step, 'definition': recipe.model_dump(exclude_none=True)}
+    def recipe_progress(recipe: Recipe, step: int, phase: str) -> dict:
+        return {'recipeId': recipe.id, 'phase': phase, 'stepIndex': step, 'definition': recipe.model_dump(exclude_none=True)}
 
     async def update_recipe(self, command: dict) -> None:
         kind = command['type']
@@ -118,26 +118,37 @@ class LiveTelemetry:
             recipe = self.active_recipe
             last = len(recipe.steps) - 1
             step = self.recipe['stepIndex']
+            phase = self.recipe['phase']
             if kind == 'recipe.load':
                 recipe = Recipe.model_validate(command.get('recipe'))
-                step = min(step, len(recipe.steps) - 1) if recipe.id == self.active_recipe.id else 0
+                if recipe.id == self.active_recipe.id:
+                    step = min(step, len(recipe.steps) - 1)
+                else:
+                    step, phase = 0, 'gather'
             elif kind == 'recipe.setStep':
                 step = command.get('stepIndex')
                 if type(step) is not int or not 0 <= step <= last:
                     raise ValueError(f'Recipe stepIndex must be an integer between 0 and {last}')
+                phase = 'cook'
+            elif kind == 'recipe.gather':
+                step, phase = 0, 'gather'
             elif kind == 'recipe.next':
-                step = min(step + 1, last)
+                step = 0 if phase == 'gather' else min(step + 1, last)
+                phase = 'cook'
             elif kind == 'recipe.previous':
-                step = max(step - 1, 0)
+                if phase == 'cook' and step == 0:
+                    phase = 'gather'
+                else:
+                    step = max(step - 1, 0)
 
-            progress = self.recipe_progress(recipe, step)
+            progress = self.recipe_progress(recipe, step, phase)
             if kind == 'recipe.repeat':
                 self.recipe_repeats += 1
                 progress['repeatId'] = self.recipe_repeats
             # A disconnect during the write must leave disk and the live snapshot in agreement.
             with CancelScope(shield=True):
-                if recipe is not self.active_recipe or step != self.recipe['stepIndex']:
-                    await run_in_threadpool(self.recipe_store.save, recipe, step)
+                if recipe is not self.active_recipe or step != self.recipe['stepIndex'] or phase != self.recipe['phase']:
+                    await run_in_threadpool(self.recipe_store.save, recipe, step, phase)
                 async with self.changed:
                     self.active_recipe = recipe
                     self.recipe = progress
@@ -181,9 +192,9 @@ def create_app() -> FastAPI:
         store = InventoryStore(database)
         await run_in_threadpool(store.initialize)
         recipe_store = RecipeStore(store)
-        recipe, step_index = await run_in_threadpool(recipe_store.load)
+        recipe, step_index, phase = await run_in_threadpool(recipe_store.load)
         camera = CameraPipeline(camera_source) if camera_source else None
-        live = LiveTelemetry(kitchen, camera, recipe_store, recipe, step_index)
+        live = LiveTelemetry(kitchen, camera, recipe_store, recipe, step_index, phase)
         app.state.inventory = store
         app.state.live = live
         try:

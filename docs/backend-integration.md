@@ -77,7 +77,7 @@ JSON envelopes, `v: 1` (`src/contracts/protocol.ts`).
 | `telemetry`         | `frame: TelemetryFrame` (partial allowed) | one per vision frame, ~30 Hz |
 | `event`             | `event: SystemEvent`                      | coordinates, transitions, commands, errors |
 | `voice`             | `command: VoiceCommand`                   | after each utterance is handled |
-| `recipe`            | `progress: { recipeId, stepIndex, definition?, repeatId? }` | sent on connect and after recipe controls |
+| `recipe`            | `progress: { recipeId, phase, stepIndex, definition?, repeatId? }` | sent on connect and after recipe controls |
 | `inventory.changed` | —                                         | client re-reads `/api/inventory` |
 
 A minimal backend only needs to send `seq`, `t`, `detections`, `track` and `health` in
@@ -107,7 +107,7 @@ Minimal frame:
 
 `{ "v": 1, "type": "command", "command": ProviderCommand }`. Commands are `config.update`,
 `projection.testPattern`, `projection.pin`, `recipe.load`, `recipe.setStep`, `recipe.next`,
-`recipe.previous`, `recipe.repeat`, `voice.utterance` (typed text injected after ASR),
+`recipe.previous`, `recipe.repeat`, `recipe.gather`, `voice.utterance` (typed text injected after ASR),
 `lights.set`, and `selection.context` (the cabinets of the current recipe step, for
 the `taskHint` rule). `sim.*` commands are never sent to hardware.
 
@@ -115,9 +115,12 @@ The LIVE backend stores the active recipe and step together in SQLite and broadc
 them to all dashboards. Reconnecting or restarting the server restores both.
 `recipe.load` takes a recipe definition with an ID, title, ordered steps, and optional
 ingredients and durations. The backend derives indices from the step order. Loading a
-different recipe ID starts at step one. Loading edits with the same ID preserves the
-current step where possible. `recipe.setStep` takes a zero-based integer `stepIndex`.
-Next and Previous stop at the ends. Repeat keeps the current step and sends a new
+different recipe ID starts in the `gather` phase. Loading edits with the same ID preserves the
+current phase and step where possible. `phase` is `gather` (collecting every ingredient
+before step one; `stepIndex` is 0) or `cook`. Clients treat a missing `phase` as `cook`.
+`recipe.setStep` takes a zero-based integer `stepIndex` and switches to `cook`.
+`recipe.gather` returns to the ingredient list. Next from `gather` goes to step one, and
+Previous from step one goes back to `gather`. Next and Previous stop at the ends. Repeat keeps the current step and sends a new
 `repeatId` so the projector redraws it. Read-aloud runs in the dashboard browser.
 
 ## Camera stream

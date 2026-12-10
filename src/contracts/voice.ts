@@ -3,6 +3,7 @@ export type IntentName =
   | 'recipe.previous'
   | 'recipe.repeat'
   | 'recipe.goto'
+  | 'recipe.gather'
   | 'inventory.add'
   | 'inventory.use'
   | 'inventory.locate'

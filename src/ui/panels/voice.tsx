@@ -17,6 +17,7 @@ const STATUS_CLS: Record<CommandStatus, string> = {
 const GRAMMAR: [string, string][] = [
   ['recipe.next / previous / repeat', '"next step", "go back", "repeat"'],
   ['recipe.goto', '"go to step 4"'],
+  ['recipe.gather', '"show the ingredients", "what do I need"'],
   ['inventory.locate', '"where is the cumin"'],
   ['inventory.add', '"add two cans of chickpeas [to P1]"'],
   ['inventory.use', '"used 200 grams of rice", "we\'re out of oil"'],

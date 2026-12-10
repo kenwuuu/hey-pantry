@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { recipeDefinition } from '../../config/recipe'
+import { isGathering, recipeDefinition } from '../../config/recipe'
 import { PROVENANCE_INFO, type Provenance } from '../../contracts/provenance'
 import { startProvider } from '../../state/runtime'
 import { app, useApp } from '../../state/store'
@@ -81,8 +81,10 @@ export function TopBar() {
         <>
           <div className="h-5 w-px bg-line" />
           <div className="truncate text-[12.5px] text-fg-dim">
-            {definition.title} · step <span className="font-mono text-teal">{recipe.stepIndex + 1}</span>
-            <span className="font-mono text-fg-mute">/{definition.steps.length}</span>
+            {definition.title} · {isGathering(recipe) ? <span className="text-teal">gather ingredients</span> : <>
+              step <span className="font-mono text-teal">{recipe.stepIndex + 1}</span>
+              <span className="font-mono text-fg-mute">/{definition.steps.length}</span>
+            </>}
           </div>
         </>
       )}

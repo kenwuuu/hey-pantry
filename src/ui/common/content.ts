@@ -1,4 +1,4 @@
-import { recipeDefinition } from '../../config/recipe'
+import { isGathering, recipeDefinition, recipeIngredients } from '../../config/recipe'
 import type { Vec3 } from '../../contracts/geometry'
 import type { KitchenConfig } from '../../contracts/kitchen'
 import type { TestPattern } from '../../contracts/telemetry'
@@ -52,9 +52,11 @@ export function buildContentSpec(s: AppState, surfaceId: string | null, recipePr
   }
   const widthM = face?.contentWidth ?? 0.6
   const heightM = face?.contentHeight ?? 0.42
+  const recipe = recipeDefinition(s.recipe)
   return {
-    recipe: recipeDefinition(s.recipe),
+    recipe,
     stepIndex: s.recipe?.stepIndex ?? 0,
+    gather: isGathering(s.recipe) ? recipeIngredients(recipe) : null,
     repeatId: s.recipe?.repeatId,
     surfaceLabel: cab ? `${cab.label} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
     widthM,
@@ -71,7 +73,7 @@ export function contentKey(spec: ContentSpec | null): string {
   if (!spec) return 'none'
   const { style, pattern } = spec
   return [
-    spec.stepIndex, spec.repeatId, spec.surfaceLabel, spec.widthM, spec.heightM, pattern,
+    spec.stepIndex, spec.repeatId, JSON.stringify(spec.gather), spec.surfaceLabel, spec.widthM, spec.heightM, pattern,
     spec.recipe.title, spec.recipe.steps.length, JSON.stringify(spec.recipe.steps[spec.stepIndex]),
     spec.locate?.item ?? '', spec.locate?.offsetM.toFixed(2) ?? '', Object.values(spec.locations).join('|'),
     style.font, style.accent, style.textScale, style.showIngredients, style.showTimer,

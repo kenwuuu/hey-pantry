@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { parseRecipe, recipeDefinition } from '../../config/recipe'
+import { isGathering, parseRecipe, recipeDefinition, recipeIngredients } from '../../config/recipe'
 import type { Recipe } from '../../contracts/recipe'
 import { readRecipeStep, setAutomaticRecipeSpeech, stopReadingRecipe, useRecipeSpeech } from '../../state/recipeSpeech'
 import { app, useApp } from '../../state/store'
@@ -108,6 +108,8 @@ export function RecipeControls() {
   const ready = running && progress?.recipeId === definition.id
   const editingAvailable = ready && !!progress?.definition
   const step = progress?.stepIndex ?? 0
+  const gathering = isGathering(progress)
+  const ingredients = recipeIngredients(definition)
   const [draft, setDraft] = useState<Recipe | null>(null)
   const [importError, setImportError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
@@ -131,13 +133,13 @@ export function RecipeControls() {
   return (
     <Section title={`Recipe · ${definition.title}`} aside={
       <span aria-live="polite" aria-atomic="true" className="font-mono text-[11px] text-teal">
-        {progress ? `${step + 1}/${definition.steps.length}` : '—'}
+        {!progress ? '—' : gathering ? 'gather' : `${step + 1}/${definition.steps.length}`}
       </span>
     }>
       <div className="mb-1.5 flex flex-wrap gap-1">
-        <Btn onClick={() => send({ type: 'recipe.previous' })} disabled={!ready || step === 0}>Previous</Btn>
+        <Btn onClick={() => send({ type: 'recipe.previous' })} disabled={!ready || gathering}>Previous</Btn>
         <Btn onClick={() => { readRecipeStep(); send({ type: 'recipe.repeat' }) }} disabled={!ready}>Repeat</Btn>
-        <Btn onClick={() => send({ type: 'recipe.next' })} disabled={!ready || step >= definition.steps.length - 1}>Next</Btn>
+        <Btn onClick={() => send({ type: 'recipe.next' })} disabled={!ready || (!gathering && step >= definition.steps.length - 1)}>{gathering ? 'Start cooking' : 'Next'}</Btn>
       </div>
       <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-fg-dim">
         {speaking ? <Btn onClick={stopReadingRecipe}>Stop reading</Btn> : <Btn onClick={readRecipeStep} disabled={!ready || !supported}>Read aloud</Btn>}
@@ -150,17 +152,35 @@ export function RecipeControls() {
       {speechError && <p role="alert" className="text-[12px] text-amber">{speechError}</p>}
       <div role="status" className="text-[12px] text-fg-dim">
         {!ready ? 'Waiting for recipe state.' : progress?.repeatId !== undefined && (
-          <span key={progress.repeatId}>Repeated step {step + 1}.</span>
+          <span key={progress.repeatId}>{gathering ? 'Repeated the ingredient list.' : `Repeated step ${step + 1}.`}</span>
+        )}
+      </div>
+      <div className={gathering ? 'bg-cyan/8' : ''}>
+        <button aria-current={progress && gathering ? 'step' : undefined} disabled={!ready}
+          onClick={() => send({ type: 'recipe.gather' })}
+          className={`flex w-full gap-2 px-1 py-[2px] text-left text-[12px] disabled:opacity-50 ${gathering ? 'text-fg' : 'text-fg-mute hover:text-fg-dim'}`}>
+          <span className="font-mono text-[11px]">00</span>
+          <span>Gather ingredients · {ingredients.length}</span>
+        </button>
+        {gathering && (
+          <ul className="mb-1 ml-7 space-y-px pb-1 text-[12px]">
+            {ingredients.map((i) => (
+              <li key={i.name} className="flex gap-2">
+                <span className="min-w-0 flex-1 truncate text-fg">{i.name}</span>
+                <span className="shrink-0 font-mono text-[11px] text-fg-mute">{i.amount}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
       <ol className="space-y-px">
         {definition.steps.map((s) => (
           <li key={s.index}>
-            <button aria-current={progress && s.index === step ? 'step' : undefined} disabled={!ready}
+            <button aria-current={progress && !gathering && s.index === step ? 'step' : undefined} disabled={!ready}
               onClick={() => send({ type: 'recipe.setStep', stepIndex: s.index })}
-              className={`flex w-full gap-2 px-1 py-[2px] text-left text-[12px] disabled:opacity-50 ${s.index === step ? 'bg-cyan/8 text-fg' : 'text-fg-mute hover:text-fg-dim'}`}>
+              className={`flex w-full gap-2 px-1 py-[2px] text-left text-[12px] disabled:opacity-50 ${!gathering && s.index === step ? 'bg-cyan/8 text-fg' : 'text-fg-mute hover:text-fg-dim'}`}>
               <span className="font-mono text-[11px]">{(s.index + 1).toString().padStart(2, '0')}</span>
-              <span className={s.index === step ? 'break-words' : 'truncate'}>{s.instruction}</span>
+              <span className={!gathering && s.index === step ? 'break-words' : 'truncate'}>{s.instruction}</span>
             </button>
           </li>
         ))}

@@ -43,6 +43,14 @@ class InventoryStore:
         schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf-8')
         with closing(self.connect()) as connection:
             connection.executescript(schema)
+            # Databases created before the gather phase keep their session; it resumes cooking.
+            columns = {row['name'] for row in connection.execute('PRAGMA table_info(cooking_session)')}
+            if 'phase' not in columns:
+                connection.execute(
+                    "ALTER TABLE cooking_session ADD COLUMN phase TEXT NOT NULL DEFAULT 'cook' "
+                    "CHECK (phase IN ('gather', 'cook'))"
+                )
+                connection.commit()
 
     def list(self) -> list[dict]:
         with closing(self.connect()) as connection:

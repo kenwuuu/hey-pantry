@@ -5,7 +5,8 @@ import type { TestPattern } from '../../contracts/telemetry'
 import { fixedProjectorAim, isMotorizedProjector, projectorCoverage } from '../../spatial/projector'
 import { initialRasterQuad, rasterMappingFor, sameRasterResolution } from '../../spatial/rasterMapping'
 import { projectableSurfaces, surfaceFace, type SurfaceFace } from '../../spatial/surfaces'
-import { openProjectorWindow, outputCabinet, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
+import { WALL_SURFACE_ID } from '../../contracts/kitchen'
+import { mappableSurfaces, openProjectorWindow, outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { ContentPreview, DoorView, RasterView } from '../common/OpticsViews'
 import { ProjectorOutput } from '../common/ProjectorOutput'
@@ -29,15 +30,24 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
   const [blocked, setBlocked] = useState(false)
   const { resolution } = cfg.projector
-  const cab = outputCabinet(cfg, cabinetId)
-  const face = faces.find((f) => f.id === cab?.id)
+  const surfaces = mappableSurfaces(cfg)
+  const cab = outputSurface(cfg, cabinetId)
   const selectedMapping = rasterMappingFor(cfg, cab?.id ?? null)
-  const mapped = faces.filter((f) => rasterMappingFor(cfg, f.id)).length
-  const activeFace = mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : face
+  const mapped = surfaces.filter((f) => rasterMappingFor(cfg, f.id)).length
+  const onWall = cfg.projectionTarget === 'wall' && !!cfg.wallSurface
+  const activeFace = onWall
+    ? surfaces.find((f) => f.id === WALL_SURFACE_ID)
+    : mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : cab
   const activeMapping = rasterMappingFor(cfg, activeFace?.id ?? null)
 
   return (
-    <Section title="Projector output" aside={<span>{mapped}/{faces.length} mapped</span>}>
+    <Section title="Projector output" aside={<span>{mapped}/{surfaces.length} mapped</span>}>
+      <div className="mb-2 flex items-center justify-between gap-2 text-[12px] text-fg-dim">
+        <span title="Try both: the recipe on the cabinet door nearest you, or in a window that glides along the back wall in front of you.">Show recipe on</span>
+        <Seg size="sm" value={onWall ? 'wall' : 'doors'} onChange={(v) => app.setConfig({ ...cfg, projectionTarget: v })}
+          options={[{ value: 'doors', label: 'Doors' }, { value: 'wall', label: 'Back wall', title: cfg.wallSurface ? undefined : 'Set up the wall band in Kitchen → Wall' }]} />
+      </div>
+      {onWall && <p className="mb-2 text-[12px] text-fg-dim">The window follows you along the wall band and stops at its ends. Map the band once below.</p>}
       <div className="mb-2 flex flex-wrap gap-1">
         <Btn onClick={() => setBlocked(!openProjectorWindow())}>{popup ? 'Focus projector window' : 'Open projector window'}</Btn>
         {mode && <Btn onClick={() => useProjectorOutput.setState({ mode: null, draft: null })}>Stop output</Btn>}
@@ -45,11 +55,11 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
       {blocked && <p role="alert" className="mb-2 text-[12px] text-amber">Allow pop-ups for this page, then open the projector window again.</p>}
       {!popup && mode === 'project' && <p className="mb-2 text-[12px] text-fg-dim">Open the projector window to resume playback with your saved layout.</p>}
       <label className="mb-2 flex items-center justify-between gap-2 text-[12px] text-fg-dim">
-        Cabinet
+        Surface to map
         <select className="min-w-24 rounded-[3px] border border-line-strong bg-ink-950 px-2 py-1 text-fg" value={cab?.id ?? ''}
-          disabled={!faces.length} onChange={(e) => useProjectorOutput.setState({ cabinetId: e.target.value, draft: null })}>
-          {!faces.length && <option value="">No projectable cabinets</option>}
-          {faces.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          disabled={!surfaces.length} onChange={(e) => useProjectorOutput.setState({ cabinetId: e.target.value, draft: null })}>
+          {!surfaces.length && <option value="">No projectable surfaces</option>}
+          {surfaces.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
         </select>
       </label>
       <div className="mb-2 flex flex-wrap gap-1">
@@ -58,12 +68,14 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
         <Btn active={mode === 'blackout'} onClick={() => useProjectorOutput.setState({ mode: 'blackout', draft: null })}>Blackout</Btn>
       </div>
       <label className="flex items-center gap-2 text-[12px] text-fg-dim">
-        <input type="checkbox" checked={follow} onChange={(e) => useProjectorOutput.setState({ follow: e.target.checked })} />
+        <input type="checkbox" checked={follow} disabled={onWall} onChange={(e) => useProjectorOutput.setState({ follow: e.target.checked })} />
         Follow cabinet selection during playback
       </label>
-      {mode === 'calibrate' && cab && face && (
+      {mode === 'calibrate' && cab && (
         <div className="mt-2 space-y-2">
-          <p className="text-[12px] text-fg-dim">Drag the grid to move it or drag each corner to fit the cabinet. Edits save on release.</p>
+          <p className="text-[12px] text-fg-dim">{cab.id === WALL_SURFACE_ID
+            ? 'Drag each corner onto the corners of the wall band (mark them with tape). The window glides inside this area. Edits save on release.'
+            : 'Drag the grid to move it or drag each corner to fit the cabinet. Edits save on release.'}</p>
           <div className="flex items-center gap-2">
             {selectedMapping ? (
               <>
@@ -74,7 +86,7 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
                 }}>Clear corners</Btn>
               </>
             ) : (
-              <Btn onClick={() => setRasterMapping(cab.id, resolution, initialRasterQuad(resolution, face.contentWidth / face.contentHeight))}>Use these corners</Btn>
+              <Btn onClick={() => setRasterMapping(cab.id, resolution, initialRasterQuad(resolution, cab.aspect))}>Use these corners</Btn>
             )}
           </div>
         </div>
@@ -228,7 +240,8 @@ export function ProjectionStage() {
   const cfg = useApp((s) => s.config)
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
   const { mode, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, cabinetId, follow }) => ({ mode, cabinetId, follow })))
-  const outputSurfaceId = mode === 'project' && follow ? trackedId : outputCabinet(cfg, cabinetId)?.id ?? null
+  const outputSurfaceId = mode === 'project' && cfg.projectionTarget === 'wall' && cfg.wallSurface ? WALL_SURFACE_ID
+    : mode === 'project' && follow ? trackedId : outputSurface(cfg, cabinetId)?.id ?? null
   const surfaceId = mode === 'blackout' ? null : mode ? outputSurfaceId : modelSurfaceId
   const events = useApp((s) => s.events)
   const transitions = useMemo(() => events.filter((e) => e.kind === 'transition').slice(-6).reverse(), [events])

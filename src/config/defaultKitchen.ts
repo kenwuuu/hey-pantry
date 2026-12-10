@@ -1,4 +1,4 @@
-import type { FloorCalibrationPoint, KitchenConfig } from '../contracts/kitchen'
+import { WALL_SURFACE_ID, type FloorCalibrationPoint, type KitchenConfig } from '../contracts/kitchen'
 import { buildCameraModel, projectFloor } from '../spatial/camera'
 import { DEFAULT_FIXED_AIM, isMotorizedProjector } from '../spatial/projector'
 import { normaliseRasterMappings } from '../spatial/rasterMapping'
@@ -82,6 +82,9 @@ const base: Omit<KitchenConfig, 'floorCalibration'> = {
     focusRangeM: [0.8, 6],
   },
   surfaceWarps: [],
+  // backsplash between the counter top and the upper cabinets, where the fixed projector reaches
+  wallSurface: { wall: 'back', offset: 0.9, width: 1.4, bottom: 0.92, top: 1.42, aspect: 1.6 },
+  projectionTarget: 'doors',
   selection: { dwellMs: 650, hysteresisM: 0.1, maxDistanceM: 1.8, maxViewAngleDeg: 78, maxIncidenceDeg: 68, useFacing: true, maxGazeAngleDeg: 110, gazeWeightM: 0.5, facingExcludeConfidence: 0.7,
     apparentSize: true, gazeToContent: true, comfortConeDeg: 30, sightline: 'exclude', bodyShadow: 'exclude', occlusionPenaltyM: 0.6,
     walkingFallback: false, walkingWeightM: 0.2, taskHint: false, taskBonusM: 0.15,
@@ -139,7 +142,9 @@ export function normaliseConfig(raw: unknown): KitchenConfig | null {
     appliances: cfg.appliances ?? [],
     countertops: cfg.countertops ?? [],
     surfaceWarps: cfg.surfaceWarps ?? [],
-    rasterMappings: normaliseRasterMappings(cfg.rasterMappings, new Set(cfg.cabinets.map((c) => c.id))),
+    rasterMappings: normaliseRasterMappings(cfg.rasterMappings, new Set([...cfg.cabinets.map((c) => c.id), WALL_SURFACE_ID])),
+    wallSurface: cfg.wallSurface ?? def.wallSurface,
+    projectionTarget: cfg.projectionTarget === 'wall' ? 'wall' : 'doors',
     selection: { ...def.selection, ...cfg.selection },
     tracking: { ...def.tracking, ...cfg.tracking },
     environment: { ...def.environment, ...cfg.environment },

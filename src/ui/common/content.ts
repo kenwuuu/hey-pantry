@@ -1,11 +1,13 @@
 import { isGathering, recipeDefinition, recipeIngredients } from '../../config/recipe'
 import type { Vec3 } from '../../contracts/geometry'
-import type { KitchenConfig } from '../../contracts/kitchen'
+import { WALL_SURFACE_ID, type KitchenConfig } from '../../contracts/kitchen'
 import type { TestPattern } from '../../contracts/telemetry'
 import { findItem } from '../../inventory/status'
 import type { AppState } from '../../state/store'
 import { applianceBox, cabinetBox, surfaceFace } from '../../spatial/surfaces'
 import { dot3, sub3, v3 } from '../../spatial/vec'
+import { wallWindowCorners, wallWindowSize } from '../../spatial/wallSurface'
+import { useWallWindow } from '../../state/wallWindow'
 import type { ContentSpec, LocateCue } from './projectionContent'
 
 /** Centre of any storage location (cabinet or appliance). */
@@ -37,17 +39,33 @@ export function activeLocate(s: Pick<AppState, 'voice' | 'inventory' | 'frame'>)
   return null
 }
 
+/** The gliding window on the wall band, as a face: size, centre and left-to-right axis. */
+function wallFace(s: AppState) {
+  const w = s.config.wallSurface
+  if (!w) return null
+  const { widthM, heightM } = wallWindowSize(w)
+  const centre = useWallWindow.getState().centre ?? w.offset + w.width / 2
+  const [tl, tr] = wallWindowCorners(s.config, w, centre)
+  const len = Math.hypot(tr.x - tl.x, tr.y - tl.y) || 1
+  return {
+    contentWidth: widthM, contentHeight: heightM,
+    center: v3((tl.x + tr.x) / 2, (tl.y + tr.y) / 2, (w.bottom + w.top) / 2),
+    uAxis: v3((tr.x - tl.x) / len, (tr.y - tl.y) / len, 0),
+  }
+}
+
 export function buildContentSpec(s: AppState, surfaceId: string | null, recipePreview = false, pattern?: TestPattern): ContentSpec | null {
-  const cab = s.config.cabinets.find((c) => c.id === surfaceId)
-  if (!cab && !recipePreview) return null
-  const face = cab ? surfaceFace(cab, s.config) : null
+  const wall = surfaceId === WALL_SURFACE_ID ? wallFace(s) : null
+  const cab = wall ? null : s.config.cabinets.find((c) => c.id === surfaceId)
+  if (!cab && !wall && !recipePreview) return null
+  const face = cab ? surfaceFace(cab, s.config) : wall
   const locations: Record<string, string> = {}
   for (const it of s.inventory) locations[it.name.toLowerCase()] = `${locationLabel(s.config, it.cabinetId)}·${it.shelf + 1}`
   let locate: LocateCue | null = null
   const item = recipePreview ? null : activeLocate(s)
-  if (item && face && cab) {
+  if (item && face) {
     const c = locationCenter(s.config, item.cabinetId)
-    const offsetM = item.cabinetId === cab.id || !c ? 0 : dot3(sub3(c, face.center), face.uAxis)
+    const offsetM = item.cabinetId === cab?.id || !c ? 0 : dot3(sub3(c, face.center), face.uAxis)
     locate = { item: item.name, cabinetId: locationLabel(s.config, item.cabinetId), shelf: item.shelf, offsetM }
   }
   const widthM = face?.contentWidth ?? 0.6
@@ -58,7 +76,7 @@ export function buildContentSpec(s: AppState, surfaceId: string | null, recipePr
     stepIndex: s.recipe?.stepIndex ?? 0,
     gather: isGathering(s.recipe) ? recipeIngredients(recipe) : null,
     repeatId: s.recipe?.repeatId,
-    surfaceLabel: cab ? `${cab.label} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
+    surfaceLabel: cab || wall ? `${cab?.label ?? 'WALL'} · ${(widthM * 100).toFixed(0)}×${(heightM * 100).toFixed(0)} cm` : '',
     widthM,
     heightM,
     pattern: pattern ?? (recipePreview ? 'none' : s.frame?.projector.testPattern ?? 'none'),

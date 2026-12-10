@@ -254,6 +254,28 @@ export interface TrackingParams {
   footOffsetM: number
 }
 
+/** Surface id of the wall band in raster mappings and content. */
+export const WALL_SURFACE_ID = 'WALL'
+
+/**
+ * A wide band of wall (e.g. the backsplash) mapped once as a whole. The recipe
+ * shows in a fixed-aspect window that glides along it to follow the operator.
+ */
+export interface WallSurfaceSpec {
+  wall: WallId
+  /** Start of the mapped band along the wall, metres (as cabinet offsets). */
+  offset: number
+  width: number
+  /** Bottom and top of the band above the floor, metres. The window fills this height. */
+  bottom: number
+  top: number
+  /** Window width ÷ height. */
+  aspect: number
+}
+
+/** Where recipe content goes: the cabinet doors, or a window on the wall band. */
+export type ProjectionTarget = 'doors' | 'wall'
+
 export interface KitchenConfig {
   version: number
   name: string
@@ -268,6 +290,10 @@ export interface KitchenConfig {
   surfaceWarps: SurfaceWarp[]
   /** Measured corners for a fixed projector, independent of the modelled door warp. */
   rasterMappings?: RasterMapping[]
+  /** Wall band for the gliding recipe window. */
+  wallSurface?: WallSurfaceSpec
+  /** Defaults to `doors`. */
+  projectionTarget?: ProjectionTarget
   selection: SelectionParams
   tracking: TrackingParams
   /** Fraction of the door face reserved as margin on each side. */

@@ -1,9 +1,12 @@
-import type { KitchenConfig, WallId } from '../contracts/kitchen'
+import { WALL_SURFACE_ID, type KitchenConfig, type WallId } from '../contracts/kitchen'
 import { buildCameraModel, inFrame, projectPoint } from './camera'
 import { overlappingCabinets, wallLength } from './layout'
 import { projectorCoverage, projectorTarget, solveProjection, type ProjectionCoverage } from './projector'
 import { canProject, doorOf, floorObstacleContains, floorObstacles, projectableSurfaces } from './surfaces'
 import { v3 } from './vec'
+import { rasterMappingFor } from './rasterMapping'
+import { isMotorizedProjector } from './projector'
+import { wallReach, wallWindowSize } from './wallSurface'
 
 /**
  * Real-world sanity checks on a kitchen spec: does what was measured fit
@@ -12,7 +15,7 @@ import { v3 } from './vec'
  */
 
 export type IssueLevel = 'bad' | 'warn'
-export type IssueArea = 'room' | 'cabinets' | 'counters' | 'appliances' | 'camera' | 'projector' | 'environment'
+export type IssueArea = 'room' | 'cabinets' | 'counters' | 'appliances' | 'wall' | 'camera' | 'projector' | 'environment'
 
 export interface SpecIssue {
   level: IssueLevel
@@ -166,6 +169,25 @@ export function checkSpec(cfg: KitchenConfig, len: (m: number) => string): SpecI
   for (const f of faces) {
     if (f.contentWidth < 0.15 || f.contentHeight < 0.12)
       push('warn', 'cabinets', `${f.label}'s content area is only ${len(f.contentWidth)} × ${len(f.contentHeight)} after margins, frame and handles`, f.id)
+  }
+
+  // ── wall band
+  const wb = cfg.wallSurface
+  if (wb) {
+    const L = wallLength(cfg, wb.wall)
+    if (wb.offset < -0.005 || wb.offset + wb.width > L + 0.005) push('bad', 'wall', `The wall band runs off the ${WALL_NAME[wb.wall]} (${len(L)} long)`)
+    if (wb.top <= wb.bottom + 0.05) push('bad', 'wall', 'The wall band top must be above its bottom')
+    else if (wallWindowSize(wb).widthM >= wb.width - 1e-6) push('warn', 'wall', 'The window is as wide as the band, so it has no room to glide')
+    if (cfg.projectionTarget === 'wall') {
+      if (!rasterMappingFor(cfg, WALL_SURFACE_ID)) push('warn', 'wall', 'The recipe is set to the wall, but the wall band is not mapped yet (Projection → Edit corners)')
+      if (!isMotorizedProjector(cfg.projector)) {
+        const reach = wallReach(cfg)
+        if (!reach) push('bad', 'wall', 'The fixed projector does not reach the wall band at all')
+        else if (reach[0] > wb.offset + 0.01 || reach[1] < wb.offset + wb.width - 0.01) {
+          push('warn', 'wall', `The fixed projector covers ${len(reach[0])}–${len(reach[1])} of the band; the window is cut off beyond that`)
+        }
+      }
+    }
   }
 
   // ── projector

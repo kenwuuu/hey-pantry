@@ -10,6 +10,7 @@ import { computeProximity } from './proximity'
 import { overlappingCabinets, placeCabinet, placeDevice } from './layout'
 import { bestCandidate, comfortPenalty, withoutVisibilityRules } from './proximity'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
+import { fullWallBand, wallCentreRange, wallReach, wallWindowCorners, wallWindowRasterQuad, wallWindowSize, wallWindowTarget } from './wallSurface'
 import { DEMO_RECIPE, recipeIngredients } from '../config/recipe'
 import { seedInventory } from '../config/seedInventory'
 import type { InventoryItem } from '../contracts/inventory'
@@ -147,6 +148,55 @@ describe('gathering ingredients', () => {
     const all = taskSurfaceIds(DEMO_RECIPE, 0, items, true)
     expect(all).toEqual(expect.arrayContaining(['U3', 'U4', 'U6', 'P1']))
     expect(taskSurfaceIds(DEMO_RECIPE, 0, items).length).toBeLessThan(all.length)
+  })
+})
+
+describe('wall band window', () => {
+  const w = cfg.wallSurface!
+
+  it('fills the band height at the chosen aspect and stays on the band', () => {
+    const { widthM, heightM } = wallWindowSize(w)
+    expect(heightM).toBeCloseTo(w.top - w.bottom, 9)
+    expect(widthM).toBeCloseTo(heightM * w.aspect, 9)
+    const [lo, hi] = wallCentreRange(w)
+    expect(wallWindowTarget(w, v2(1.6, 1.0))).toBeCloseTo(1.6, 9)
+    expect(wallWindowTarget(w, v2(0.1, 1.0))).toBeCloseTo(lo, 9)
+    expect(wallWindowTarget(w, v2(4.0, 1.0))).toBeCloseTo(hi, 9)
+    expect(lo - widthM / 2).toBeCloseTo(w.offset, 9)
+    expect(hi + widthM / 2).toBeCloseTo(w.offset + w.width, 9)
+  })
+
+  it('places the window inside the mapped band corners', () => {
+    const band = [{ u: 100, v: 200 }, { u: 1100, v: 220 }, { u: 1090, v: 520 }, { u: 110, v: 500 }] as const
+    const [lo, hi] = wallCentreRange(w)
+    const left = wallWindowRasterQuad(w, [...band] as never, lo)!
+    const right = wallWindowRasterQuad(w, [...band] as never, hi)!
+    // at the ends of travel the window's outer edge is the band's edge
+    expect(left[0].u).toBeCloseTo(band[0].u, 6)
+    expect(left[3].u).toBeCloseTo(band[3].u, 6)
+    expect(right[1].u).toBeCloseTo(band[1].u, 6)
+    expect(right[2].v).toBeCloseTo(band[2].v, 6)
+    expect(left[1].u).toBeLessThan(right[1].u)
+  })
+
+  it('the window corners sit on the wall, left to right as the viewer sees them', () => {
+    const q = wallWindowCorners(cfg, w, 1.6)
+    expect(q[1].x).toBeGreaterThan(q[0].x)
+    expect(q[0].z).toBeCloseTo(w.top, 9)
+    expect(q[3].z).toBeCloseTo(w.bottom, 9)
+    const side = wallWindowCorners(cfg, { ...w, wall: 'left', offset: 0.7, width: 1.4 }, 1.4)
+    expect(side[1].y).toBeLessThan(side[0].y) // facing the left wall, +y is on the viewer's left
+  })
+
+  it('aiming the fixed projector at the band covers all of it', () => {
+    const target = v3(w.offset + w.width / 2, 0, (w.bottom + w.top) / 2)
+    const aimed = { ...cfg, projector: { ...cfg.projector, fixedAim: aimImageCenter(cfg.projector, target) } }
+    const reach = wallReach(aimed)!
+    expect(reach[0]).toBeLessThanOrEqual(w.offset + 0.01)
+    expect(reach[1]).toBeGreaterThanOrEqual(w.offset + w.width - 0.01)
+    // but not the whole back wall
+    const full = wallReach(aimed, fullWallBand(aimed, w))!
+    expect(full[1] - full[0]).toBeLessThan(cfg.room.width)
   })
 })
 

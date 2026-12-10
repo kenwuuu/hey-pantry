@@ -10,7 +10,10 @@ import { app, useApp } from '../../../state/store'
 import { buildContentSpec, contentKey } from '../../common/content'
 import { drawProjectionContent } from '../../common/projectionContent'
 import { C } from '../../common/theme'
-import { Label } from './util'
+import { WALL_SURFACE_ID } from '../../../contracts/kitchen'
+import { wallBandCorners, wallWindowCorners } from '../../../spatial/wallSurface'
+import { useWallWindow } from '../../../state/wallWindow'
+import { Label, Polyline } from './util'
 
 export function ProjectorRig() {
   const cfg = useApp((s) => s.config)
@@ -22,6 +25,7 @@ export function ProjectorRig() {
   const linesRef = useRef<THREE.LineSegments>(null)
   const footRef = useRef<THREE.LineLoop>(null)
   const P = cfg.projector.position
+  const onWall = cfg.projectionTarget === 'wall' && !!cfg.wallSurface
 
   const beamGeom = useMemo(() => {
     const g = new THREE.BufferGeometry()
@@ -104,7 +108,7 @@ export function ProjectorRig() {
       <lineLoop ref={footRef} geometry={footGeom}>
         <lineBasicMaterial color={C.teal} />
       </lineLoop>
-      <ProjectedContent />
+      {onWall ? <WallContent /> : <ProjectedContent />}
       {showLabel && proj && (
         <Label pill at={add3(P, v3(0, 0, 0.14))} tone="teal">
           {cfg.projector.id} · pan {proj.panDeg.toFixed(1)}° tilt {proj.tiltDeg.toFixed(1)}°{proj.slewing ? ' · SLEW' : ''}
@@ -183,5 +187,51 @@ function ProjectedContent() {
     <mesh geometry={geom} renderOrder={3}>
       <meshBasicMaterial ref={matRef} map={texture} transparent opacity={0} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} />
     </mesh>
+  )
+}
+
+/** Wall mode: the band outline and the recipe window gliding along it. */
+function WallContent() {
+  const cfg = useApp((s) => s.config)
+  const centre = useWallWindow((s) => s.centre)
+  const key = useApp((s) => contentKey(buildContentSpec(s, WALL_SURFACE_ID)))
+  const canvas = useMemo(() => document.createElement('canvas'), [])
+  const texture = useMemo(() => {
+    const t = new THREE.CanvasTexture(canvas)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 4
+    return t
+  }, [canvas])
+  useEffect(() => () => texture.dispose(), [texture])
+
+  useEffect(() => {
+    const spec = buildContentSpec(app.get(), WALL_SURFACE_ID)
+    if (!spec) return
+    canvas.width = 640
+    canvas.height = Math.round((640 * spec.heightM) / spec.widthM)
+    const ctx = canvas.getContext('2d')
+    if (ctx) drawProjectionContent(ctx, canvas.width, canvas.height, spec)
+    texture.needsUpdate = true
+  }, [key, canvas, texture])
+
+  const w = cfg.wallSurface!
+  const band = useMemo(() => wallBandCorners(cfg, w), [cfg, w])
+  const geom = useMemo(() => {
+    const q = wallWindowCorners(cfg, w, centre ?? w.offset + w.width / 2).map(toThree)
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...q[0], ...q[1], ...q[2], ...q[3]]), 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]), 2))
+    g.setIndex([0, 3, 1, 1, 3, 2])
+    return g
+  }, [cfg, w, centre])
+  useEffect(() => () => geom.dispose(), [geom])
+
+  return (
+    <group>
+      <Polyline points={[...band, band[0]]} color={C.cyan} opacity={0.45} dashed />
+      <mesh geometry={geom} renderOrder={3}>
+        <meshBasicMaterial map={texture} transparent side={THREE.DoubleSide} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} />
+      </mesh>
+    </group>
   )
 }

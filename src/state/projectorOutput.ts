@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import type { Pixel, Quad } from '../contracts/geometry'
-import type { KitchenConfig, ProjectorSpec, RasterMapping } from '../contracts/kitchen'
+import { WALL_SURFACE_ID, type KitchenConfig, type ProjectorSpec, type RasterMapping } from '../contracts/kitchen'
 import { isRasterQuad, sameRasterResolution } from '../spatial/rasterMapping'
-import { canProject } from '../spatial/surfaces'
+import { canProject, surfaceFace } from '../spatial/surfaces'
+import { wallWindowSize } from '../spatial/wallSurface'
 import { app } from './store'
 
 export type OutputMode = 'calibrate' | 'project' | 'blackout'
@@ -46,10 +47,32 @@ export function outputCabinet(cfg: KitchenConfig, id: string | null) {
   return cfg.cabinets.find((c) => c.id === id && canProject(c)) ?? cfg.cabinets.find(canProject)
 }
 
+/** A surface that can be mapped: a projectable cabinet or the wall band. `aspect` is its content width ÷ height. */
+export interface OutputSurface {
+  id: string
+  label: string
+  aspect: number
+}
+
+export function mappableSurfaces(cfg: KitchenConfig): OutputSurface[] {
+  const doors = cfg.cabinets.filter(canProject).map((c) => {
+    const f = surfaceFace(c, cfg)
+    return { id: c.id, label: c.label, aspect: f.contentWidth / f.contentHeight }
+  })
+  const w = cfg.wallSurface
+  return w ? [...doors, { id: WALL_SURFACE_ID, label: 'Back wall band', aspect: w.width / wallWindowSize(w).heightM }] : doors
+}
+
+/** The surface picked for mapping, or the first one. */
+export function outputSurface(cfg: KitchenConfig, id: string | null): OutputSurface | undefined {
+  const all = mappableSurfaces(cfg)
+  return all.find((s) => s.id === id) ?? all[0]
+}
+
 export function setRasterMapping(surfaceId: string, resolution: ProjectorSpec['resolution'], corners: Quad<Pixel> | null) {
   const { config } = app.get()
   if (!sameRasterResolution(config.projector.resolution, resolution) ||
-    !config.cabinets.some((c) => c.id === surfaceId && canProject(c)) ||
+    !mappableSurfaces(config).some((s) => s.id === surfaceId) ||
     (corners && !isRasterQuad(corners, resolution))) return
 
   const mappings = (config.rasterMappings ?? []).filter((m) =>

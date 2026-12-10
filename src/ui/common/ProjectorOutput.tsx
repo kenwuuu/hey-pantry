@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Pixel, Quad } from '../../contracts/geometry'
-import type { ProjectorSpec } from '../../contracts/kitchen'
+import { WALL_SURFACE_ID, type ProjectorSpec } from '../../contracts/kitchen'
 import { rasterQuadHomography } from '../../spatial/homography'
 import { isMotorizedProjector } from '../../spatial/projector'
 import { initialRasterQuad, isRasterQuad, rasterMappingFor, sameRasterResolution, translateRasterQuad } from '../../spatial/rasterMapping'
-import { canProject, surfaceFace } from '../../spatial/surfaces'
+import { canProject } from '../../spatial/surfaces'
+import { wallWindowRasterQuad } from '../../spatial/wallSurface'
 import { clamp } from '../../spatial/vec'
-import { outputCabinet, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
-import { useApp } from '../../state/store'
+import { outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
+import { app, useApp } from '../../state/store'
+import { useWallWindow } from '../../state/wallWindow'
+import { buildContentSpec } from './content'
+import { drawProjectionContent } from './projectionContent'
 import { drawHomographyWarp, useContentCanvas } from './OpticsViews'
 
 type Resolution = ProjectorSpec['resolution']
@@ -120,23 +124,42 @@ export function ProjectorOutput() {
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
   const shutterClosed = useApp((s) => isMotorizedProjector(s.config.projector) && s.providerKind === 'hardware' && !!s.frame?.projector.connected &&
     (s.frame.projector.slewing || !s.frame.projector.shutterOpen))
+  const centre = useWallWindow((s) => s.centre)
   const { resolution } = cfg.projector
   const calibrating = mode === 'calibrate'
-  const cab = calibrating || !follow
-    ? outputCabinet(cfg, cabinetId)
-    : cfg.cabinets.find((c) => c.id === trackedId && canProject(c))
-  const active = !!cab && (calibrating || (mode === 'project' && !shutterClosed))
-  const surfaceId = active ? cab.id : null
+  const onWall = !calibrating && cfg.projectionTarget === 'wall' && !!cfg.wallSurface
+  const followed = cfg.cabinets.find((c) => c.id === trackedId && canProject(c))
+  const surface = calibrating || !follow ? outputSurface(cfg, cabinetId) : followed && { id: followed.id, label: followed.label, aspect: 1 }
+  const target = onWall ? WALL_SURFACE_ID : surface?.id
+  const active = !!target && (calibrating || (mode === 'project' && !shutterClosed))
+  const surfaceId = active ? target : null
   const saved = rasterMappingFor(cfg, surfaceId)?.corners
-  const initial = useMemo(() => {
-    if (!cab || !calibrating) return null
-    const face = surfaceFace(cab, cfg)
-    return initialRasterQuad(resolution, face.contentWidth / face.contentHeight)
-  }, [cab, calibrating, cfg, resolution])
+  const initial = useMemo(() => surface && calibrating ? initialRasterQuad(resolution, surface.aspect) : null, [surface, calibrating, resolution])
   const working = draft?.surfaceId === surfaceId && sameRasterResolution(draft.resolution, resolution) ? draft.corners : null
   const corners = calibrating ? working ?? saved ?? initial : saved
-  const H = useMemo(() => corners ? rasterQuadHomography(corners) : null, [corners])
-  const { canvas, version, ready } = useContentCanvas(surfaceId, 640, false, calibrating ? 'grid' : 'none')
+  // On the wall the content goes into the window's part of the band; elsewhere it fills the mapped corners.
+  const contentCorners = useMemo(() => {
+    if (!corners || !onWall || !cfg.wallSurface) return corners
+    return wallWindowRasterQuad(cfg.wallSurface, corners, centre ?? cfg.wallSurface.offset + cfg.wallSurface.width / 2)
+  }, [corners, onWall, cfg.wallSurface, centre])
+  const H = useMemo(() => contentCorners ? rasterQuadHomography(contentCorners) : null, [contentCorners])
+  const content = useContentCanvas(surfaceId, 640, false, calibrating ? 'grid' : 'none')
+  // Calibrating the wall band: the 5 cm grid covers the whole band, not just one window.
+  const bandGrid = useMemo(() => {
+    const w = cfg.wallSurface
+    if (!calibrating || surfaceId !== WALL_SURFACE_ID || !w) return null
+    const spec = buildContentSpec(app.get(), WALL_SURFACE_ID, false, 'grid')
+    if (!spec) return null
+    const canvas = document.createElement('canvas')
+    const heightM = w.top - w.bottom
+    canvas.width = 1280
+    canvas.height = Math.max(1, Math.round((1280 * heightM) / w.width))
+    const ctx = canvas.getContext('2d')
+    if (ctx) drawProjectionContent(ctx, canvas.width, canvas.height, { ...spec, widthM: w.width, heightM })
+    return canvas
+  }, [calibrating, surfaceId, cfg.wallSurface])
+  const canvas = bandGrid ?? content.canvas
+  const ready = !!bandGrid || content.ready
   const out = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -144,15 +167,15 @@ export function ProjectorOutput() {
     if (!ctx) return
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, resolution.width, resolution.height)
-    if (!H || !ready || !corners) return
+    if (!H || !ready || !contentCorners) return
     ctx.save()
     ctx.beginPath()
-    corners.forEach(({ u, v }, i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v))
+    contentCorners.forEach(({ u, v }, i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v))
     ctx.closePath()
     ctx.clip()
     drawHomographyWarp(ctx, canvas, H)
     ctx.restore()
-  }, [canvas, corners, H, ready, resolution, version])
+  }, [canvas, contentCorners, H, ready, resolution, content.version])
 
   return (
     <div style={{ ...FILL, background: '#000' }}>

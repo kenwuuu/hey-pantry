@@ -10,10 +10,15 @@ import type {
   HandleEdge,
   KitchenConfig,
   WallId,
+  WallSurfaceSpec,
 } from '../../contracts/kitchen'
+import { WALL_SURFACE_ID } from '../../contracts/kitchen'
+import { createDefaultKitchen } from '../../config/defaultKitchen'
 import { buildCameraModel } from '../../spatial/camera'
 import { wallLength } from '../../spatial/layout'
-import { fixedProjectorAim, isMotorizedProjector } from '../../spatial/projector'
+import { aimImageCenter, fixedProjectorAim, isMotorizedProjector } from '../../spatial/projector'
+import { fullWallBand, wallCentreRange, wallReach, wallWindowSize } from '../../spatial/wallSurface'
+import { rasterMappingFor } from '../../spatial/rasterMapping'
 import { cameraCoverage, checkSpec, surfaceOptics, type IssueArea, type SpecIssue } from '../../spatial/specCheck'
 import { cabinetAngle, cabinetFrontWidth, canProject, cornerBoxDepth, cornerCabinet, doorOf, surfaceFace } from '../../spatial/surfaces'
 import { deg } from '../../spatial/vec'
@@ -27,7 +32,7 @@ import { useLen, type LenUnits } from '../common/units'
  * that will not work in the real kitchen.
  */
 
-type Tab = 'checks' | 'room' | 'cabinets' | 'counters' | 'appliances' | 'camera' | 'projector' | 'people'
+type Tab = 'checks' | 'room' | 'cabinets' | 'counters' | 'appliances' | 'wall' | 'camera' | 'projector' | 'people'
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'checks', label: 'Checks' },
@@ -35,6 +40,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: 'cabinets', label: 'Cabinets' },
   { value: 'counters', label: 'Counters' },
   { value: 'appliances', label: 'Appliances' },
+  { value: 'wall', label: 'Wall' },
   { value: 'camera', label: 'Camera' },
   { value: 'projector', label: 'Projector' },
   { value: 'people', label: 'Light, user' },
@@ -45,6 +51,7 @@ const AREA_TAB: Record<IssueArea, Tab> = {
   cabinets: 'cabinets',
   counters: 'counters',
   appliances: 'appliances',
+  wall: 'wall',
   camera: 'camera',
   projector: 'projector',
   environment: 'people',
@@ -250,6 +257,7 @@ export function KitchenPanel() {
       {tab === 'cabinets' && <CabinetsTab />}
       {tab === 'counters' && <CountersTab />}
       {tab === 'appliances' && <AppliancesTab />}
+      {tab === 'wall' && <WallTab />}
       {tab === 'camera' && <CameraTab />}
       {tab === 'projector' && <ProjectorTab />}
       {tab === 'people' && <PeopleTab />}
@@ -475,6 +483,66 @@ function CabinetsTab() {
           <ProjectionSection c={c} patch={patch} />
         </>
       )}
+    </>
+  )
+}
+
+const ASPECTS = [{ value: 4 / 3, label: '4:3' }, { value: 1.6, label: '16:10' }, { value: 16 / 9, label: '16:9' }, { value: 2, label: '2:1' }]
+
+function WallTab() {
+  const [cfg, set] = useSpec()
+  const L = useLen()
+  const w = cfg.wallSurface
+  if (!w) {
+    return (
+      <Section title="Wall band">
+        <Note>No wall band. Add one to try the recipe in a window that glides along the wall in front of you.</Note>
+        <div className="mt-2"><Btn onClick={() => set({ ...cfg, wallSurface: createDefaultKitchen().wallSurface })}>Add wall band</Btn></div>
+      </Section>
+    )
+  }
+  const patch = (p: Partial<WallSurfaceSpec>) => set({ ...cfg, wallSurface: { ...w, ...p } })
+  const win = wallWindowSize(w)
+  const [lo, hi] = wallCentreRange(w)
+  const reach = wallReach(cfg)
+  const fullReach = wallReach(cfg, fullWallBand(cfg, w))
+  const motorized = isMotorizedProjector(cfg.projector)
+  const mapped = !!rasterMappingFor(cfg, WALL_SURFACE_ID)
+  const covered = !!reach && reach[0] <= w.offset + 0.01 && reach[1] >= w.offset + w.width - 0.01
+  const aimAtBand = () => {
+    const along = w.offset + w.width / 2
+    const z = (w.bottom + w.top) / 2
+    const target = w.wall === 'back' ? { x: along, y: 0, z } : w.wall === 'left' ? { x: 0, y: along, z } : { x: cfg.room.width, y: along, z }
+    const a = aimImageCenter(cfg.projector, target)
+    set({ ...cfg, projector: { ...cfg.projector, fixedAim: { panDeg: Math.round(a.panDeg), tiltDeg: Math.round(a.tiltDeg) } } })
+  }
+
+  return (
+    <>
+      <Section title="Wall band" aside={<Btn tone="bad" onClick={() => set({ ...cfg, wallSurface: undefined, projectionTarget: 'doors' })}>Remove</Btn>}>
+        <Note>The strip of wall the recipe window glides along, usually the backsplash between the counter and the upper cabinets. Map its four corners once in Projection; the window follows you inside it.</Note>
+        <SegRow label="Show recipe on" value={cfg.projectionTarget === 'wall' ? 'wall' : 'doors'} onChange={(v) => set({ ...cfg, projectionTarget: v as 'doors' | 'wall' })}
+          options={[{ value: 'doors', label: 'Doors' }, { value: 'wall', label: 'Wall' }]} />
+        <SegRow label="Wall" value={w.wall} options={WALLS} onChange={(v: WallId) => patch({ wall: v, offset: Math.min(w.offset, Math.max(0, wallLength(cfg, v) - w.width)) })} />
+        <LenRow L={L} label={w.wall === 'back' ? 'From left corner' : 'From back corner'} hint="Where the mapped band starts along the wall." value={w.offset} max={wallLength(cfg, w.wall)} onChange={(v) => patch({ offset: v })} />
+        <LenRow L={L} label="Band length" hint="Along the wall. The window travels inside this length." value={w.width} min={0.2} max={wallLength(cfg, w.wall)} onChange={(v) => patch({ width: v })} />
+        <LenRow L={L} label="Bottom height" hint="Usually the countertop surface." value={w.bottom} max={cfg.room.height} onChange={(v) => patch({ bottom: v })} />
+        <LenRow L={L} label="Top height" hint="Usually the underside of the upper cabinets (or the hood behind the range)." value={w.top} min={w.bottom + 0.1} max={cfg.room.height} onChange={(v) => patch({ top: v })} />
+        <SegRow label="Window shape" value={ASPECTS.find((a) => Math.abs(a.value - w.aspect) < 1e-3)?.value ?? w.aspect} options={ASPECTS} onChange={(v: number) => patch({ aspect: v })} />
+        <Readout label="window" value={`${L.fmt(win.widthM)} × ${L.fmt(win.heightM)}`} p="DER" />
+        <Readout label="window centre travels" value={`${L.fmt(lo)} – ${L.fmt(hi)}`} p="DER" />
+        {mapped && <Note>Re-map the band in Projection after changing its size or position: the saved corners belong to the old band.</Note>}
+      </Section>
+      <Section title="Projector reach" aside={motorized ? 'motorized' : 'fixed mount'}>
+        <Readout label="covers this band" value={!reach ? 'none of it' : covered ? 'all of it' : `${L.fmt(reach[0])} – ${L.fmt(reach[1])}`} tone={covered ? undefined : 'warn'} p="DER" />
+        <Readout label="covers this wall, band height" value={fullReach ? `${L.fmt(fullReach[0])} – ${L.fmt(fullReach[1])}` : 'none of it'} p="DER" />
+        <div className="mt-2 flex flex-wrap gap-1">
+          <Btn disabled={!fullReach} onClick={() => fullReach && patch({ offset: fullReach[0], width: Math.max(0.2, fullReach[1] - fullReach[0]) })}
+            title="Set the band to the part of this wall the projector covers from bottom to top">Fit band to reach</Btn>
+          {!motorized && <Btn onClick={aimAtBand} title="Point the fixed projector at the middle of the band (changes the aim in Projector)">Aim projector at band</Btn>}
+        </div>
+        <Note>A fixed projector covers about {fullReach ? L.fmt(fullReach[1] - fullReach[0]) : '0'} of this wall at the band's height. The window waits at the band's ends when you walk past them. Aiming at the band can move door coverage.</Note>
+      </Section>
     </>
   )
 }

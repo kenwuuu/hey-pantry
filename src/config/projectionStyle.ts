@@ -1,8 +1,9 @@
+/** Kitchen colours for headings, progress and storage tags on the projected recipe. */
 export const RECIPE_ACCENTS = {
-  teal: '#2dd4bf',
-  amber: '#fbbf24',
-  sky: '#7dd3fc',
-  white: '#ffffff',
+  tomato: '#f05a3c',
+  saffron: '#f2b23a',
+  basil: '#7fb85e',
+  cream: '#f6ead2',
 } as const
 
 export const RECIPE_TEXT_SCALES = [0.85, 1, 1.15, 1.3] as const
@@ -17,7 +18,7 @@ export interface ProjectionStyle {
 
 export const DEFAULT_PROJECTION_STYLE: ProjectionStyle = {
   font: 'sans',
-  accent: 'teal',
+  accent: 'tomato',
   textScale: 1,
   showIngredients: true,
   showTimer: true,

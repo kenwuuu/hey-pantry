@@ -32,7 +32,6 @@ const sans = (px: number, weight = 500) => `${weight} ${px}px "Inter Variable", 
 
 const FG = '#f1f5f9'
 const DIM = '#7b8794'
-const ACC = '#2dd4bf'
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
   const words = text.split(' ')
@@ -154,14 +153,14 @@ export function drawProjectionContent(ctx: CanvasRenderingContext2D, W: number, 
     const bh = overlayHeight
     ctx.fillStyle = '#000000e6'
     ctx.fillRect(0, H - bh - pad * 0.5, W, bh + pad * 0.5)
-    ctx.strokeStyle = ACC
+    ctx.strokeStyle = accent
     ctx.lineWidth = Math.max(1, W * 0.006)
     ctx.strokeRect(pad * 0.5, H - bh - pad * 0.25, W - pad, bh)
     ctx.font = sans(Math.max(11, W * 0.055), 600)
     ctx.fillStyle = FG
     ctx.fillText(s.locate.item, pad, H - bh)
     ctx.font = mono(Math.max(9, W * 0.042), 500)
-    ctx.fillStyle = ACC
+    ctx.fillStyle = accent
     const here = s.locate.offsetM === 0
     const where = here
       ? `HERE · shelf ${s.locate.shelf + 1}`
@@ -260,7 +259,7 @@ function drawPattern(ctx: CanvasRenderingContext2D, W: number, H: number, pxPerM
       ctx.lineTo(W, y)
       ctx.stroke()
     }
-    ctx.fillStyle = ACC
+    ctx.fillStyle = '#ffffffcc'
     ctx.font = `500 ${Math.max(9, W * 0.03)}px "IBM Plex Mono", ui-monospace, monospace`
     ctx.fillText('5 cm', 4, 4 + W * 0.03)
   } else if (p === 'checker') {

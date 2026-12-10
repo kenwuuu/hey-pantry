@@ -15,7 +15,7 @@ import { buildCameraModel } from '../../spatial/camera'
 import { wallLength } from '../../spatial/layout'
 import { fixedProjectorAim, isMotorizedProjector } from '../../spatial/projector'
 import { cameraCoverage, checkSpec, surfaceOptics, type IssueArea, type SpecIssue } from '../../spatial/specCheck'
-import { cabinetAngle, cabinetFrontWidth, canProject, doorOf, surfaceFace } from '../../spatial/surfaces'
+import { cabinetAngle, cabinetFrontWidth, canProject, cornerBoxDepth, cornerCabinet, doorOf, surfaceFace } from '../../spatial/surfaces'
 import { deg } from '../../spatial/vec'
 import { app, useApp } from '../../state/store'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
@@ -378,6 +378,7 @@ function CabinetsTab() {
     app.set({ focusCabinetId: id || null })
   }
   const c = cfg.cabinets.find((x) => x.id === sel)
+  const cornerDepth = c && cornerBoxDepth(c, cfg.room.width)
   const patch = (p: Partial<CabinetSpec>) => {
     if (!c) return
     const next = { ...c, ...p }
@@ -451,8 +452,11 @@ function CabinetsTab() {
               <span className="w-7" />
             </div>
             <SegRow label="Type" value={c.kind} onChange={(v: CabinetKind) => patch({ kind: v })} options={[{ value: 'upper', label: 'Upper' }, { value: 'base', label: 'Base' }, { value: 'tall', label: 'Tall' }]} />
-            <SegRow label="Wall" value={c.wall} onChange={(v: WallId) => patch({ wall: v, offset: Math.min(c.offset, Math.max(0, wallLength(cfg, v) - c.width)) })} options={WALLS} />
-            <LenRow
+            <SegRow label="Wall" value={c.wall} options={WALLS} onChange={(v: WallId) => {
+              const moved = { ...c, wall: v, offset: Math.min(c.offset, Math.max(0, wallLength(cfg, v) - c.width)) }
+              patch(cornerDepth === undefined ? moved : cornerCabinet(moved, cfg.room.width, c.width, cornerDepth))
+            }} />
+            {cornerDepth === undefined && <><LenRow
               L={L}
               label={c.wall === 'back' ? 'From left corner' : 'From back corner'}
               hint={c.wall === 'back' ? 'Along the back wall, from the left wall to the cabinet’s left side.' : 'Along this wall, from the back wall to the cabinet’s nearer side.'}
@@ -461,8 +465,8 @@ function CabinetsTab() {
               onChange={(v) => patch({ offset: v })}
             />
             <LenRow L={L} label="Width" hint="Outside width of the box, side panel to side panel." value={c.width} min={0.1} max={3} onChange={(v) => patch({ width: v })} />
-            <LenRow L={L} label="Depth (incl. doors)" hint="From the mounting wall to the cabinet’s furthest front edge." value={c.depth} min={0.05} max={1.2} onChange={(v) => patch({ depth: v })} />
-            <CabinetFrontFields c={c} patch={patch} />
+            <LenRow L={L} label="Depth (incl. doors)" hint="From the mounting wall to the cabinet’s furthest front edge." value={c.depth} min={0.05} max={1.2} onChange={(v) => patch({ depth: v })} /></>}
+            <CabinetFrontFields c={c} roomWidth={cfg.room.width} patch={patch} />
             <LenRow L={L} label="Bottom height" hint="Floor to the underside of the cabinet (for base cabinets: the toe-kick height)." value={c.elevation} max={cfg.room.height} onChange={(v) => patch({ elevation: v })} />
             <LenRow L={L} label="Height" hint="Bottom of the box to the top, excluding crown moulding." value={c.height} min={0.1} max={cfg.room.height} onChange={(v) => patch({ height: v })} />
             <Readout label="top at" value={L.fmt(c.elevation + c.height)} p="DER" />
@@ -475,17 +479,34 @@ function CabinetsTab() {
   )
 }
 
-function CabinetFrontFields({ c, patch }: { c: CabinetSpec; patch: (p: Partial<CabinetSpec>) => void }) {
+function CabinetFrontFields({ c, roomWidth, patch }: { c: CabinetSpec; roomWidth: number; patch: (p: Partial<CabinetSpec>) => void }) {
   const L = useLen()
   const angle = cabinetAngle(c)
+  const cornerDepth = cornerBoxDepth(c, roomWidth)
+  const shape = cornerDepth !== undefined ? 'corner' : angle ? 'angled' : 'straight'
   // Side labels are read while looking at the cabinet from the room.
   const left = c.wall === 'left' ? 'end' : 'start'
   const right = c.wall === 'left' ? 'start' : 'end'
+  const setShape = (next: string) => {
+    if (next === 'straight') patch({ angledFront: undefined, depth: cornerDepth ?? c.depth })
+    else if (next === 'angled') patch({ angledFront: { side: left, runM: c.width / 2, riseM: c.depth / 2 } })
+    else patch(cornerCabinet(c, roomWidth, Math.max(c.width, c.depth + 0.25), c.depth))
+  }
   return (
     <>
-      <SegRow label="Front shape" value={angle ? 'angled' : 'straight'} options={[{ value: 'straight', label: 'Straight' }, { value: 'angled', label: 'Angled' }]}
-        onChange={(shape) => patch({ angledFront: shape === 'angled' ? { side: left, runM: c.width / 2, riseM: c.depth / 2 } : undefined })} />
-      {angle && (
+      <SegRow label="Front shape" value={shape} onChange={setShape}
+        hint="Corner 45°: the cabinet sits in the room corner with a diagonal door joining the runs on both walls."
+        options={[{ value: 'straight', label: 'Straight' }, { value: 'angled', label: 'Angled' }, { value: 'corner', label: 'Corner 45°' }]} />
+      {cornerDepth !== undefined && (
+        <>
+          <LenRow L={L} label="Leg along each wall" hint="From the room corner to where the next cabinet starts, measured along either wall. Both legs are equal so the door sits at 45°."
+            value={c.width} min={cornerDepth + 0.05} max={1.5} onChange={(leg) => patch(cornerCabinet(c, roomWidth, leg, cornerDepth))} />
+          <LenRow L={L} label="Depth (incl. doors)" hint="Depth of the neighbouring cabinets on both walls: where the diagonal door meets their fronts."
+            value={cornerDepth} min={0.05} max={c.width - 0.05} onChange={(d) => patch(cornerCabinet(c, roomWidth, c.width, d))} />
+          <Readout label="diagonal door width" value={L.fmt(cabinetFrontWidth(c))} p="DER" />
+        </>
+      )}
+      {shape === 'angled' && angle && (
         <>
           <SegRow label="Angled side" value={angle.side} options={[{ value: left, label: 'Left' }, { value: right, label: 'Right' }]}
             hint="Choose the side cut back when you face the cabinet from the room."

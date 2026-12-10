@@ -46,6 +46,36 @@ export function cabinetAngle(c: FrontProfile): CabinetSpec['angledFront'] {
   return runM > 0 && riseM > 0 ? { side: a.side, runM, riseM } : undefined
 }
 
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+
+/**
+ * Corner cabinet: fills a room corner with equal legs along both walls and a
+ * 45° door joining the front of one run to the front of the other. Stored as
+ * a square-footprint cabinet (depth = width = leg) with an equal cut.
+ */
+export function cornerCabinet(c: CabinetSpec, roomWidth: number, legM: number, boxDepthM: number): CabinetSpec {
+  const leg = Math.max(0.1, legM)
+  const cut = Math.min(leg - 0.05, Math.max(0.01, leg - boxDepthM))
+  // back wall: whichever end is nearer; side walls: the back corner
+  const atEnd = c.wall === 'back' && c.offset + c.width / 2 > roomWidth / 2
+  return {
+    ...c,
+    offset: atEnd ? roomWidth - leg : 0,
+    width: leg,
+    depth: leg,
+    angledFront: { side: atEnd ? 'start' : 'end', runM: cut, riseM: cut },
+  }
+}
+
+/** Box depth of each run a corner cabinet joins, or undefined if it is not one. */
+export function cornerBoxDepth(c: CabinetSpec, roomWidth: number): number | undefined {
+  const a = cabinetAngle(c)
+  if (!a || !near(a.runM, a.riseM) || !near(c.width, c.depth)) return undefined
+  const atStart = near(c.offset, 0) && a.side === 'end'
+  const atEnd = c.wall === 'back' && near(c.offset + c.width, roomWidth) && a.side === 'start'
+  return atStart || atEnd ? c.depth - a.riseM : undefined
+}
+
 /** The two door edges, along-wall distance and depth relative to the cabinet. */
 function frontEdges(c: FrontProfile, a = cabinetAngle(c)): [Vec2, Vec2] {
   if (!a) return [v2(0, c.depth), v2(c.width, c.depth)]

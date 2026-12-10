@@ -13,7 +13,7 @@ import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import type { InventoryItem } from '../contracts/inventory'
 import { initialSelection, stepSelection } from './selection'
 import { initialRasterQuad, isRasterQuad, rasterMappingFor, translateRasterQuad } from './rasterMapping'
-import { cabinetBox, cabinetFootprint, constrainToWalkable, projectableSurfaces, surfaceFace } from './surfaces'
+import { cabinetBox, cabinetFootprint, cabinetFront, constrainToWalkable, cornerBoxDepth, cornerCabinet, projectableSurfaces, surfaceFace } from './surfaces'
 import { dot3, norm3, sub3, v2, v3 } from './vec'
 
 const cfg = createDefaultKitchen()
@@ -115,6 +115,41 @@ describe('manual projector raster mapping', () => {
     expect(rasterMappingFor(imported, 'U1')).toEqual(valid)
     expect(rasterMappingFor(imported, 'U2')).toBeUndefined()
     expect(rasterMappingFor({ ...imported, projector: { ...imported.projector, resolution: { width: 1920, height: 1080 } } }, 'U1')).toBeUndefined()
+  })
+})
+
+const dist = (p: { x: number; y: number }, q: { x: number; y: number }) => Math.hypot(p.x - q.x, p.y - q.y)
+
+describe('45° corner cabinets', () => {
+  const W = cfg.room.width
+  const cab = (id: string) => cfg.cabinets.find((c) => c.id === id)!
+
+  for (const [corner, back, left] of [['U1', 'U2', 'U5'], ['B1', 'B2', 'B5']]) {
+    it(`${corner}'s diagonal door runs from ${back}'s door edge to ${left}'s at 45°`, () => {
+      const d = cabinetFront(cab(corner), W)
+      const b = cabinetFront(cab(back), W)
+      const l = cabinetFront(cab(left), W)
+      // viewer's left-to-right: left-run door (U5) · corner door · back-run door (U2)
+      expect(dist(d.a, l.b)).toBeLessThan(1e-9)
+      expect(dist(d.b, b.a)).toBeLessThan(1e-9)
+      expect(Math.abs(d.uAxis.x)).toBeCloseTo(Math.abs(d.uAxis.y), 9)
+      // the door faces into the room, away from the corner
+      expect(d.normal.x).toBeGreaterThan(0)
+      expect(d.normal.y).toBeGreaterThan(0)
+    })
+  }
+
+  it('builds and recognises a corner cabinet on any wall', () => {
+    for (const wall of ['back', 'left', 'right'] as const) {
+      const c = cornerCabinet({ ...cab('U2'), wall }, W, 0.65, 0.34)
+      expect(cornerBoxDepth(c, W)).toBeCloseTo(0.34, 9)
+      expect(c.width).toBe(c.depth)
+    }
+    // a back-wall cabinet nearer the right wall snaps to the back-right corner
+    const r = cornerCabinet({ ...cab('U4') }, W, 0.65, 0.34)
+    expect(r.offset + r.width).toBeCloseTo(W, 9)
+    expect(cornerBoxDepth(r, W)).toBeCloseTo(0.34, 9)
+    expect(cornerBoxDepth(cab('U2'), W)).toBeUndefined()
   })
 })
 
@@ -412,16 +447,14 @@ describe('visibility rules', () => {
     }
   })
 
-  it('in a corner, doors seen edge-on no longer tie with the ones seen square-on', () => {
-    const plain = byId(computeProximity(withoutVisibilityRules(cfg), faces, corner))
+  it('in a corner, side doors seen edge-on no longer tie with the ones seen square-on', () => {
     const now = byId(computeProximity(cfg, faces, corner))
-    // floor distance: the edge-on U1 is within the hysteresis band of the nearest door
-    expect(plain.U1.scoreM - Math.min(plain.U2.scoreM, plain.U5.scoreM)).toBeLessThan(cfg.selection.hysteresisM)
-    // effective distance: it is far behind, and so are the other oblique doors
+    // U1 is the 45° corner door: it faces the corner of the floor, so it is seen square-on
+    expect(now.U1.effDistanceM!).toBeLessThan(now.U1.distanceM * 1.2)
     const best = bestCandidate(Object.values(now))!
-    expect(['U2', 'U5']).toContain(best.surfaceId)
-    for (const id of ['U1', 'U3', 'U6']) expect(now[id].scoreM - best.scoreM).toBeGreaterThan(0.25)
-    expect(now.U1.effDistanceM!).toBeGreaterThan(now.U1.distanceM * 1.5)
+    expect(['U1', 'U2', 'U5']).toContain(best.surfaceId)
+    // the next doors along each run are seen edge-on and fall far behind
+    for (const id of ['U3', 'U6']) expect(now[id].scoreM - best.scoreM).toBeGreaterThan(0.25)
   })
 
   it('comfort cone: no penalty for a glance, the plain penalty from 90°', () => {

@@ -151,8 +151,9 @@ describe('simulation pipeline', () => {
 
   it('turning toward a different door moves the projection there', () => {
     const h = harness()
-    // stand in the back-left corner, then face each run of cabinets in turn
-    h.sim.send({ type: 'sim.teleport', position: { x: 1.0, y: 1.0 } })
+    // stand out from the back-left corner (clear of the 45° corner door), then face each run in turn
+    const P = 1.1
+    h.sim.send({ type: 'sim.teleport', position: { x: P, y: P } })
     vi.advanceTimersByTime(2500)
     const faceToward = (x: number, y: number) => {
       const t = h.last().truth!
@@ -161,10 +162,10 @@ describe('simulation pipeline', () => {
       vi.advanceTimersByTime(3500)
       return h.last().selection.activeId
     }
-    // equidistant (0.66 m) from U2 on the back wall and U5 on the left wall
-    expect(faceToward(0, 1.0)).toBe('U5') // look at the left wall
-    expect(faceToward(1.0, 0)).toBe('U2') // look at the back wall
-    expect(faceToward(0, 1.0)).toBe('U5')
+    // equidistant from U2 on the back wall and U5 on the left wall
+    expect(faceToward(0, P)).toBe('U5') // look at the left wall
+    expect(faceToward(P, 0)).toBe('U2') // look at the back wall
+    expect(faceToward(0, P)).toBe('U5')
   })
 
   it('inference overload halves the frame rate', () => {

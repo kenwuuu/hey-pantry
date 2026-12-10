@@ -13,10 +13,10 @@ import { cabinetAngle } from '../spatial/surfaces'
  *
  *   x→ 0        0.7      1.4      2.1        2.86    3.45      4.2
  *   y=0 ┌──U1────┬──U2────┬──U3────┬──HOOD────┬──U4───┬─FRIDGE──┐
- *       │ base   │ sink   │ base   │ RANGE    │ base  │         │
- *   0.6 ├──┐─────┴────────┴────────┴──────────┴───────┴─────────┤
- *       │U5│                                              ┌──┐  │
- *   1.3 │  │                                              │P1│  │
+ *       │ corner │ sink   │ base   │ RANGE    │ base  │         │
+ *   0.6 │   ╲────┴────────┴────────┴──────────┴───────┴─────────┤
+ *       ├──┐ ╲ 45° corner doors (U1, B1)                ┌──┐  │
+ *   1.4 │U5│                                              │P1│  │
  *       │U6│                     floor                    └──┘  │
  *   2.4 ├──┘                                                    │
  *       │                                               camera ◣│
@@ -30,19 +30,20 @@ const base: Omit<KitchenConfig, 'floorCalibration'> = {
   name: 'Placeholder L-kitchen 4.2 × 3.6 m',
   room: { width: 4.2, depth: 3.6, height: 2.6 },
   cabinets: [
-    { id: 'U1', label: 'U1', wall: 'back', offset: 0.0, width: 0.7, ...UPPER },
+    // corner cabinets: 45° door joining the back run to the left run
+    { id: 'U1', label: 'U1', wall: 'back', offset: 0.0, ...UPPER, width: 0.7, depth: 0.7, angledFront: { side: 'end', runM: 0.36, riseM: 0.36 } },
     { id: 'U2', label: 'U2', wall: 'back', offset: 0.7, width: 0.7, ...UPPER },
     { id: 'U3', label: 'U3', wall: 'back', offset: 1.4, width: 0.7, ...UPPER },
     { id: 'U4', label: 'U4', wall: 'back', offset: 2.86, width: 0.59, ...UPPER },
-    { id: 'U5', label: 'U5', wall: 'left', offset: 0.62, width: 0.7, ...UPPER },
-    { id: 'U6', label: 'U6', wall: 'left', offset: 1.32, width: 0.7, ...UPPER },
+    { id: 'U5', label: 'U5', wall: 'left', offset: 0.7, width: 0.7, ...UPPER },
+    { id: 'U6', label: 'U6', wall: 'left', offset: 1.4, width: 0.7, ...UPPER },
     { id: 'P1', label: 'P1', kind: 'tall', wall: 'right', offset: 1.1, width: 0.6, depth: 0.6, elevation: 0.1, height: 2.1, projectable: true, projectionBand: { bottom: 1.15, top: 1.85 } },
-    { id: 'B1', label: 'B1', wall: 'back', offset: 0.0, width: 0.8, ...BASE },
+    { id: 'B1', label: 'B1', wall: 'back', offset: 0.0, ...BASE, width: 0.8, depth: 0.8, angledFront: { side: 'end', runM: 0.22, riseM: 0.22 } },
     { id: 'B2', label: 'B2', wall: 'back', offset: 0.8, width: 0.8, ...BASE },
     { id: 'B3', label: 'B3', wall: 'back', offset: 1.6, width: 0.5, ...BASE },
     { id: 'B4', label: 'B4', wall: 'back', offset: 2.86, width: 0.59, ...BASE },
-    { id: 'B5', label: 'B5', wall: 'left', offset: 0.62, width: 0.89, ...BASE },
-    { id: 'B6', label: 'B6', wall: 'left', offset: 1.51, width: 0.89, ...BASE },
+    { id: 'B5', label: 'B5', wall: 'left', offset: 0.8, width: 0.8, ...BASE },
+    { id: 'B6', label: 'B6', wall: 'left', offset: 1.6, width: 0.8, ...BASE },
     { id: 'F1', label: 'F1', kind: 'upper', wall: 'back', offset: 3.45, width: 0.75, depth: 0.6, elevation: 1.9, height: 0.55, projectable: false },
   ],
   appliances: [

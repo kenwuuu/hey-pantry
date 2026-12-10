@@ -278,9 +278,13 @@ export function ProximityLines() {
   )
 }
 
-/** Floating callout above the tracked operator: the one place the key numbers live in 3D. */
+/**
+ * Floating callout above the tracked operator. Minimizes to a pill; the same
+ * numbers are always in the sidebar's Operator section.
+ */
 function OperatorCallout() {
   const f = useApp((s) => s.frame)
+  const minimized = useApp((s) => s.operatorCalloutMinimized)
   if (!f?.track.position) return null
   const tr = f.track
   const p = tr.position!
@@ -288,28 +292,49 @@ function OperatorCallout() {
   const act = f.proximity.find((e) => e.surfaceId === f.selection.activeId)
   const err = f.truth ? Math.hypot(p.x - f.truth.position.x, p.y - f.truth.position.y) : null
   const statusCls = tr.status === 'confirmed' ? 'text-teal' : tr.status === 'coasting' ? 'text-amber' : 'text-cyan'
+  const dot = <span className={`inline-block h-[8px] w-[8px] shrink-0 rounded-full ${tr.status === 'confirmed' ? 'bg-teal' : 'bg-amber'}`} />
   const row = (k: string, v: string, cls = 'text-fg') => (
     <div className="flex gap-4">
       <span className="w-14 text-fg-mute">{k}</span>
       <span className={`tnum ml-auto ${cls}`}>{v}</span>
     </div>
   )
+  const toggle = (
+    <button
+      type="button"
+      onClick={() => app.setOperatorCalloutMinimized(!minimized)}
+      title={minimized ? 'Expand operator details' : 'Minimize (details stay in the sidebar)'}
+      aria-label={minimized ? 'Expand operator details' : 'Minimize operator details'}
+      className="pointer-events-auto -my-0.5 ml-1 rounded-[2px] px-1 font-mono text-[12px] leading-none text-fg-mute hover:bg-ink-800 hover:text-fg"
+    >
+      {minimized ? '+' : '–'}
+    </button>
+  )
   return (
     <Html position={[p.x, 2.35, p.y]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none' }}>
       <div className="flex flex-col items-center">
-        <div className="min-w-[200px] rounded-[3px] border border-cyan/50 bg-ink-900/90 px-3 py-2 font-mono text-[11.5px] leading-[18px] shadow-xl backdrop-blur">
-          <div className="mb-1 flex items-center gap-2 font-sans text-[13px] text-fg">
-            <span className={`inline-block h-[8px] w-[8px] rounded-full ${tr.status === 'confirmed' ? 'bg-teal' : 'bg-amber'}`} />
-            Operator #{tr.id}
-            <span className={`ml-auto font-mono text-[10.5px] uppercase ${statusCls}`}>{tr.status}</span>
+        {minimized ? (
+          <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan/50 bg-ink-900/90 py-1 pl-2.5 pr-1.5 font-mono text-[11px] text-fg shadow-xl backdrop-blur">
+            {dot}#{tr.id}
+            <span className="text-cyan">{act ? act.surfaceId : '—'}</span>
+            {toggle}
           </div>
-          {row('POS', `${p.x.toFixed(3)}, ${p.y.toFixed(3)} m`)}
-          {row('VEL', `${speed.toFixed(2)} m/s`)}
-          {row('FACING', tr.heading === null ? '—' : `${((((tr.heading * 180) / Math.PI) + 360) % 360).toFixed(0)}° · ${tr.headingConfidence.toFixed(2)}`, tr.headingConfidence < 0.3 ? 'text-fg-mute' : 'text-teal')}
-          {row('SURFACE', act ? `${act.surfaceId} · ${act.distanceM.toFixed(2)} m` : '—', 'text-cyan')}
-          {err !== null && row('ε', `${Math.round(err * 1000)} mm`, err > 0.15 ? 'text-amber' : 'text-violet')}
-        </div>
-        <div className="h-5 w-px bg-cyan/60" />
+        ) : (
+          <div className="min-w-[200px] rounded-[3px] border border-cyan/50 bg-ink-900/90 px-3 py-2 font-mono text-[11.5px] leading-[18px] shadow-xl backdrop-blur">
+            <div className="mb-1 flex items-center gap-2 font-sans text-[13px] text-fg">
+              {dot}
+              Operator #{tr.id}
+              <span className={`ml-auto font-mono text-[10.5px] uppercase ${statusCls}`}>{tr.status}</span>
+              {toggle}
+            </div>
+            {row('POS', `${p.x.toFixed(3)}, ${p.y.toFixed(3)} m`)}
+            {row('VEL', `${speed.toFixed(2)} m/s`)}
+            {row('FACING', tr.heading === null ? '—' : `${((((tr.heading * 180) / Math.PI) + 360) % 360).toFixed(0)}° · ${tr.headingConfidence.toFixed(2)}`, tr.headingConfidence < 0.3 ? 'text-fg-mute' : 'text-teal')}
+            {row('SURFACE', act ? `${act.surfaceId} · ${act.distanceM.toFixed(2)} m` : '—', 'text-cyan')}
+            {err !== null && row('ε', `${Math.round(err * 1000)} mm`, err > 0.15 ? 'text-amber' : 'text-violet')}
+          </div>
+        )}
+        <div className={`${minimized ? 'h-3' : 'h-5'} w-px bg-cyan/60`} />
       </div>
     </Html>
   )

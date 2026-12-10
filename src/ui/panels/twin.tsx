@@ -4,7 +4,7 @@ import { constrainToWalkable, projectableSurfaces } from '../../spatial/surfaces
 import { v2 } from '../../spatial/vec'
 import { app, useApp } from '../../state/store'
 import { PlanView } from '../common/PlanView'
-import { Btn, Readout, Section, Tiles } from '../common/primitives'
+import { Btn, Readout, Section } from '../common/primitives'
 import { LayerGrid } from '../twin/TwinViewport'
 import { fmt } from '../common/theme'
 
@@ -13,35 +13,11 @@ export function TwinPanel() {
   const sim = useApp((s) => s.providerKind === 'simulation')
   const cfg = useApp((s) => s.config)
   const faces = useMemo(() => projectableSurfaces(cfg), [cfg])
-  const tr = f?.track
   const truth = f?.truth
-  const err = tr?.position && truth ? Math.hypot(tr.position.x - truth.position.x, tr.position.y - truth.position.y) : NaN
-  const speed = tr?.velocity ? Math.hypot(tr.velocity.x, tr.velocity.y) : NaN
   const scenarioId = truth?.scenario ? SCENARIOS.find((s) => truth.scenario!.startsWith(s.label))?.id : null
 
   return (
     <div>
-      <Section title="Operator" aside="frame K · metres">
-        <Tiles
-          items={[
-            { label: 'X', value: fmt.m(tr?.position?.x), unit: 'm', p: 'EST' },
-            { label: 'Y', value: fmt.m(tr?.position?.y), unit: 'm', p: 'EST' },
-            { label: 'Speed', value: fmt.n(speed, 2), unit: 'm/s', p: 'DER' },
-            { label: 'Track', value: tr?.id ? `#${tr.id}` : '—', unit: tr?.status, p: 'EST', tone: tr?.status === 'confirmed' ? 'ok' : tr?.status === 'lost' ? 'bad' : 'warn' },
-            { label: 'Surface', value: f?.selection.activeId ?? '∅', p: 'DER', tone: 'accent' },
-            { label: 'Error ε', value: Number.isFinite(err) ? fmt.i(err * 1000) : '—', unit: 'mm', p: 'SIM', tone: err > 0.15 ? 'warn' : undefined },
-          ]}
-        />
-        <div className="mt-2" />
-        <Readout label="x, y (raw fix)" value={tr?.rawFloor ? `${fmt.m(tr.rawFloor.x)}, ${fmt.m(tr.rawFloor.y)}` : '—'} unit="m" p="EST" />
-        <Readout label="velocity" value={tr?.velocity ? `${fmt.n(tr.velocity.x, 2)}, ${fmt.n(tr.velocity.y, 2)}` : '—'} unit="m/s" p="EST" />
-        {truth && (
-          <>
-            <Readout label="x, y (ground truth)" value={`${fmt.m(truth.position.x)}, ${fmt.m(truth.position.y)}`} unit="m" p="SIM" tone="dim" />
-          </>
-        )}
-      </Section>
-
       <Section title="Plan" aside={sim ? 'click walk · drag place' : undefined}>
         <div className="border border-line">
           <PlanView interactive={sim} className="h-[250px] w-full" />

@@ -4,6 +4,7 @@ import { CalibrationPanel } from './calibration'
 import { HealthPanel } from './health'
 import { InventoryPanel } from './inventory'
 import { KitchenPanel } from './kitchen'
+import { OperatorSection } from './OperatorSection'
 import { ProjectionPanel } from './projection'
 import { ProximityPanel } from './proximity'
 import { TwinPanel } from './twin'
@@ -35,6 +36,7 @@ export function RightPanel({ module }: { module: ModuleId }) {
           </div>
         </div>
       </div>
+      <OperatorSection />
       <P />
     </div>
   )

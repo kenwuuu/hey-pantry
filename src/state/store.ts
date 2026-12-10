@@ -13,6 +13,7 @@ export type ModuleId = 'twin' | 'vision' | 'proximity' | 'projection' | 'voice' 
 
 export type Units = 'metric' | 'imperial'
 const UNITS_KEY = 'heypantry.units'
+const CALLOUT_KEY = 'heypantry.operatorCalloutMinimized'
 
 export type LayerId = 'grid' | 'annotations' | 'cameraFov' | 'coverage' | 'frustum' | 'trail' | 'zones' | 'proximity' | 'labels' | 'truth'
 
@@ -83,6 +84,8 @@ export interface AppState {
 
   /** Display units for lengths in the kitchen spec editor (config is always metres). */
   units: Units
+  /** Floating operator callout in the 3D view collapsed to a pill (the sidebar keeps the numbers). */
+  operatorCalloutMinimized: boolean
 
   /** Bound by the provider runtime. */
   send: (cmd: ProviderCommand) => void
@@ -118,6 +121,13 @@ export const useApp = create<AppState>()(() => ({
       return localStorage.getItem(UNITS_KEY) === 'imperial' ? 'imperial' : 'metric'
     } catch {
       return 'metric'
+    }
+  })(),
+  operatorCalloutMinimized: (() => {
+    try {
+      return localStorage.getItem(CALLOUT_KEY) === '1'
+    } catch {
+      return false
     }
   })(),
   send: () => {},
@@ -176,6 +186,14 @@ export const app = {
   },
   setLayoutEdit(on: boolean) {
     useApp.setState({ layoutEdit: on, layoutReadout: null })
+  },
+  setOperatorCalloutMinimized(minimized: boolean) {
+    useApp.setState({ operatorCalloutMinimized: minimized })
+    try {
+      localStorage.setItem(CALLOUT_KEY, minimized ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
   },
   setUnits(units: Units) {
     useApp.setState({ units })

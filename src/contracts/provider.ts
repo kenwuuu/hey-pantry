@@ -34,7 +34,7 @@ export type ProviderCommand =
   /** Go back to collecting ingredients. */
   | { type: 'recipe.gather' }
   | { type: 'recipe.load'; recipe: Recipe }
-  | { type: 'voice.utterance'; transcript: string }
+  | { type: 'voice.utterance'; transcript: string; asrConfidence?: number }
   | { type: 'lights.set'; on: boolean; brightness: number }
   /** Surfaces holding an ingredient of the current recipe step (for the `taskHint` rule). */
   | { type: 'selection.context'; taskSurfaceIds: string[] }

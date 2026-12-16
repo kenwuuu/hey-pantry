@@ -4,7 +4,7 @@ import { newItemId } from '../../inventory/repository'
 import { daysUntil, stockStatus } from '../../inventory/status'
 import { inventoryRepo, reloadInventory, resetLocalInventory } from '../../state/runtime'
 import { app, useApp } from '../../state/store'
-import { locationLabel } from '../common/content'
+import { locationLabel } from '../../spatial/surfaces'
 import { Btn, Empty, Prov, Section } from '../common/primitives'
 import { StageTitle } from './Stage'
 

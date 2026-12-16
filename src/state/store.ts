@@ -8,6 +8,7 @@ import type { FaultId, ProviderCommand, ProviderKind, ProviderStatus } from '../
 import type { RecipeProgress } from '../contracts/recipe'
 import type { TelemetryFrame } from '../contracts/telemetry'
 import type { VoiceCommand } from '../contracts/voice'
+import type { RecipeLocations } from '../voice/recipeLocations'
 
 export type ModuleId = 'twin' | 'vision' | 'proximity' | 'projection' | 'voice' | 'inventory' | 'health' | 'kitchen' | 'calibration'
 
@@ -61,6 +62,7 @@ export interface AppState {
   events: SystemEvent[]
   voice: VoiceCommand[]
   recipe: RecipeProgress | null
+  recipeLocations: RecipeLocations | null
   projectionStyle: ProjectionStyle
   inventory: InventoryItem[]
   inventoryVersion: number
@@ -108,6 +110,7 @@ export const useApp = create<AppState>()(() => ({
   events: [],
   voice: [],
   recipe: null,
+  recipeLocations: null,
   projectionStyle: loadProjectionStyle(),
   inventory: [],
   inventoryVersion: 0,

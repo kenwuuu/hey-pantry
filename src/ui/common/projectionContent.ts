@@ -216,11 +216,11 @@ function drawGatherList(ctx: CanvasRenderingContext2D, W: number, H: number, s: 
     const y = listTop + (i % perCol) * size * rowGap
     const loc = s.locations[ing.name.toLowerCase()]
     ctx.font = mono(size * 0.8, 600)
-    const locW = loc ? ctx.measureText(loc).width + size * 0.6 : 0
+    const locW = loc ? Math.min(colW * 0.48, ctx.measureText(loc).width + size * 0.6) : 0
     if (loc) {
       ctx.fillStyle = accent
       ctx.textAlign = 'right'
-      ctx.fillText(loc, x + colW, y + size * 0.12)
+      ctx.fillText(loc, x + colW, y + size * 0.12, locW - size * 0.3)
       ctx.textAlign = 'left'
     }
     ctx.font = sans(size, 600)

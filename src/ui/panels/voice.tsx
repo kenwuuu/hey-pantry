@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { CommandStatus } from '../../contracts/voice'
 import { len3, sub3, v3 } from '../../spatial/vec'
+import { stopReadingRecipe, useRecipeSpeech } from '../../state/recipeSpeech'
 import { app, useApp } from '../../state/store'
 import { SAMPLE_UTTERANCES } from '../../voice/parser'
+import { useSpeechRecognition } from '../../voice/useSpeechRecognition'
 import { Prov, Readout, Section } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { StageTitle } from './Stage'
@@ -18,6 +20,7 @@ const GRAMMAR: [string, string][] = [
   ['recipe.next / previous / repeat', '"next step", "go back", "repeat"'],
   ['recipe.goto', '"go to step 4"'],
   ['recipe.gather', '"show the ingredients", "what do I need"'],
+  ['recipe.ingredientLocations', '"where are the ingredients for shrimp fried rice?"'],
   ['inventory.locate', '"where is the cumin"'],
   ['inventory.add', '"add two cans of chickpeas [to P1]"'],
   ['inventory.use', '"used 200 grams of rice", "we\'re out of oil"'],
@@ -27,23 +30,45 @@ const GRAMMAR: [string, string][] = [
 
 export function VoicePanel() {
   const [text, setText] = useState('')
-  const caps = useApp((s) => s.providerKind)
   const cfg = useApp((s) => s.config)
   const voice = useApp((s) => s.voice)
+  const locations = useApp((s) => s.recipeLocations)
+  const speechError = useRecipeSpeech((s) => s.error)
+  const mic = useSpeechRecognition()
   const truth = useApp((s) => s.frame?.truth?.position ?? s.frame?.track.position ?? null)
   const micDist = truth ? len3(sub3(v3(truth.x, truth.y, 1.6), cfg.projector.position)) : NaN
-  const say = (t: string) => {
+  const say = (t: string, asrConfidence?: number) => {
     if (!t.trim()) return
-    app.get().send({ type: 'voice.utterance', transcript: t.trim() })
+    mic.cancel()
+    app.get().send({ type: 'voice.utterance', transcript: t.trim(), asrConfidence })
     setText('')
   }
   const executed = voice.filter((v) => v.status === 'executed').length
-  const meanAsr = voice.length ? voice.reduce((s, v) => s + v.asrConfidence, 0) / voice.length : NaN
+  const confidence = voice.flatMap((v) => v.asrConfidence == null ? [] : [v.asrConfidence])
+  const meanAsr = confidence.reduce((s, v) => s + v, 0) / confidence.length
   const meanLat = voice.length ? voice.reduce((s, v) => s + v.latencyMs, 0) / voice.length : NaN
 
   return (
     <div>
-      <Section title={caps === 'simulation' ? 'Inject utterance' : 'Send utterance'} aside={<span className="font-mono text-[10.5px] text-violet">{caps === 'simulation' ? 'SIM ASR' : 'TEXT → NLU'}</span>}>
+      <Section title="Voice command">
+        {mic.supported ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (mic.listening) mic.cancel()
+              else {
+                stopReadingRecipe()
+                mic.listen(say)
+              }
+            }}
+            className="mb-2 border border-cyan/50 bg-cyan/10 px-2 py-1 font-mono text-[11px] uppercase text-cyan"
+          >
+            {mic.listening ? 'Cancel listening' : 'Speak command'}
+          </button>
+        ) : <p className="mb-2 text-[11px] text-fg-dim">Speech recognition is unavailable in this browser. Type a command below.</p>}
+        <div role="status" className="text-[11px] text-fg-dim">
+          {mic.listening ? 'Listening…' : mic.error || speechError}
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -52,13 +77,14 @@ export function VoicePanel() {
           className="flex gap-1"
         >
           <input
+            aria-label="Type a voice command"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder='"hey pantry, where is the paprika"'
+            placeholder='Where are the ingredients for shrimp fried rice?'
             className="min-w-0 flex-1 border border-line bg-ink-850 px-2 py-1 font-mono text-[12px] text-fg outline-none placeholder:text-fg-mute focus:border-cyan/50"
           />
           <button type="submit" className="border border-cyan/50 bg-cyan/10 px-2 font-mono text-[11px] uppercase text-cyan">
-            Say
+            Send
           </button>
         </form>
         <div className="mt-2 flex flex-wrap gap-1">
@@ -69,6 +95,19 @@ export function VoicePanel() {
           ))}
         </div>
       </Section>
+
+      {locations && (
+        <Section title={locations.recipe.title} aside={<button type="button" className="text-[11px] text-cyan" onClick={() => app.set({ recipeLocations: null })}>Dismiss</button>}>
+          <dl className="font-mono text-[11px]">
+            {locations.ingredients.map(({ name, locations: places }) => (
+              <div key={name} className="flex justify-between gap-2 border-b border-line/60 py-1 last:border-0">
+                <dt>{name}</dt>
+                <dd className="text-right text-fg-dim">{places.map(({ label, shelf }) => `${label} · shelf ${shelf}`).join(', ') || 'Unknown'}</dd>
+              </div>
+            ))}
+          </dl>
+        </Section>
+      )}
 
       <Section title="Acoustic path" aside={<Prov p="DER" />}>
         <Readout label="mic array" value={`ceiling @ ${cfg.projector.id}`} p="CFG" />
@@ -127,7 +166,7 @@ export function VoiceStage() {
                   <div className="text-[10px]">T+{fmt.clock(v.t)}</div>
                 </td>
                 <td className="py-1 pr-2 text-fg">“{v.transcript}”</td>
-                <td className={`tnum py-1 ${v.asrConfidence < 0.6 ? 'text-amber' : 'text-fg-dim'}`}>{v.asrConfidence.toFixed(3)}</td>
+                <td className={`tnum py-1 ${v.asrConfidence != null && v.asrConfidence < 0.6 ? 'text-amber' : 'text-fg-dim'}`}>{fmt.n(v.asrConfidence, 3)}</td>
                 <td className="py-1 pr-2">
                   <span className={v.intent.name === 'unknown' ? 'text-fg-mute' : 'text-teal'}>{v.intent.name}</span>
                   {Object.keys(v.intent.slots).length > 0 && (
@@ -148,7 +187,7 @@ export function VoiceStage() {
             ))}
           </tbody>
         </table>
-        {!rows.length && <div className="px-3 py-6 text-center font-mono text-[11.5px] text-fg-mute">No commands yet. Inject an utterance from the panel →</div>}
+        {!rows.length && <div className="px-3 py-6 text-center font-mono text-[11.5px] text-fg-mute">No commands yet. Speak or type a command from the panel →</div>}
       </div>
     </div>
   )

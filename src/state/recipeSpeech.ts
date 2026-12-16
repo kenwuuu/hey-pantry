@@ -25,6 +25,10 @@ export function stopReadingRecipe() {
 
 export function readRecipeStep() {
   const text = instruction(app.get())
+  if (text) readAloud(text)
+}
+
+export function readAloud(text: string) {
   if (!supported || !text) return
   stopReadingRecipe()
   const utterance = new SpeechSynthesisUtterance(text)
@@ -40,7 +44,7 @@ export function readRecipeStep() {
     active = null
     useRecipeSpeech.setState({
       speaking: false,
-      error: event.error === 'canceled' || event.error === 'interrupted' ? '' : 'The browser could not read this step. Check that a system voice is available.',
+      error: event.error === 'canceled' || event.error === 'interrupted' ? '' : 'The browser could not read aloud. Check that a system voice is available.',
     })
   }
   window.speechSynthesis.speak(utterance)

@@ -53,6 +53,11 @@ export function parseUtterance(raw: string): ParsedIntent {
   const s = clean(raw)
   let m: RegExpMatchArray | null
 
+  if (/^trace (?:all )?(?:the )?cabinets$/.test(s)) return { name: 'animation.trace', slots: {}, confidence: 0.97 }
+  if ((m = s.match(/^play (?:a |the )?wave(?: (?:on|across) (?:the )?(.+))?$/))) {
+    return { name: 'animation.wave', slots: m[1] ? { surface: m[1].replace(/^cabinet /, '') } : {}, confidence: 0.96 }
+  }
+
   if (/^(next|next step|go on|continue|what's next|whats next|done)$/.test(s)) return { name: 'recipe.next', slots: {}, confidence: 0.97 }
   if (/^(back|go back|previous( step)?|last step)$/.test(s)) return { name: 'recipe.previous', slots: {}, confidence: 0.95 }
   if (/^(repeat|say that again|repeat (that|step)|again)$/.test(s)) return { name: 'recipe.repeat', slots: {}, confidence: 0.95 }
@@ -103,6 +108,9 @@ export function parseUtterance(raw: string): ParsedIntent {
 
 /** Example utterances surfaced as one-tap injections in simulation. */
 export const SAMPLE_UTTERANCES = [
+  'Trace the cabinets',
+  'Play a wave on the cabinets',
+  'Play a wave on cabinet U2',
   'next step',
   'previous step',
   'go to step 3',

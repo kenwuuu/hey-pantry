@@ -152,6 +152,28 @@ The kitchen config saves manual corners per cabinet and raster resolution. Expor
 it in *09 Calibrate → File* to keep a copy of the layout for that projector placement.
 If the projector moves, calibrate each destination again.
 
+### Voice animations
+
+In **05 Voice**, try **Trace the cabinets**, **Play a wave on the cabinets**, or
+**Play a wave on cabinet U2**. A successful lookup such as **Where is the
+cumin?** traces the cabinet holding the ingredient. A single sweep follows
+each connected outline and moves on to the next run at a gap.
+
+The 3D twin previews the effects immediately. For a physical fixed projector,
+map the corners of each face you want to include and select **Project recipe**.
+The animation uses every mapped face in its target group in the same frame.
+For a trace that lands on the physical edges, place the calibration corners
+on those edges. The animation plays over the recipe and ends automatically.
+
+Add effects in `src/animation/effects.ts`. A `surface` effect prepares from
+the resolved front geometry and draws in local metres. A `canvas` effect draws
+one 2D frame, which the renderers split across the selected faces. New cabinets
+join the cabinet group automatically. For another kind of planar surface,
+provide its geometry in `src/animation/surfaces.ts` and register projectable
+surfaces with the calibration controls. The geometry uses kitchen coordinates
+so a future renderer can use the same targets and clock for
+perspective-dependent effects.
+
 ## Cook from your own recipe
 
 In **04 Projection → Recipe**, choose **New recipe**, **Edit recipe**, or

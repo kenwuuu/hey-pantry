@@ -4,6 +4,8 @@ export type IntentName =
   | 'recipe.repeat'
   | 'recipe.goto'
   | 'recipe.gather'
+  | 'animation.trace'
+  | 'animation.wave'
   | 'inventory.add'
   | 'inventory.use'
   | 'inventory.locate'
@@ -28,8 +30,8 @@ export interface VoiceCommand {
   wallMs: number
   /** Raw transcript. */
   transcript: string
-  /** ASR confidence. MEAS. */
-  asrConfidence: number
+  /** ASR confidence, when the input reported one. */
+  asrConfidence: number | null
   intent: ParsedIntent
   /** Human-readable description of what the system did. */
   action: string

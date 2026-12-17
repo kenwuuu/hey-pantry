@@ -18,6 +18,7 @@ const GRAMMAR: [string, string][] = [
   ['recipe.next / previous / repeat', '"next step", "go back", "repeat"'],
   ['recipe.goto', '"go to step 4"'],
   ['recipe.gather', '"show the ingredients", "what do I need"'],
+  ['animation.trace / wave', '"trace the cabinets", "play a wave on cabinet U2"'],
   ['inventory.locate', '"where is the cumin"'],
   ['inventory.add', '"add two cans of chickpeas [to P1]"'],
   ['inventory.use', '"used 200 grams of rice", "we\'re out of oil"'],
@@ -38,7 +39,8 @@ export function VoicePanel() {
     setText('')
   }
   const executed = voice.filter((v) => v.status === 'executed').length
-  const meanAsr = voice.length ? voice.reduce((s, v) => s + v.asrConfidence, 0) / voice.length : NaN
+  const confidence = voice.flatMap((v) => v.asrConfidence == null ? [] : [v.asrConfidence])
+  const meanAsr = confidence.reduce((s, v) => s + v, 0) / confidence.length
   const meanLat = voice.length ? voice.reduce((s, v) => s + v.latencyMs, 0) / voice.length : NaN
 
   return (
@@ -127,7 +129,7 @@ export function VoiceStage() {
                   <div className="text-[10px]">T+{fmt.clock(v.t)}</div>
                 </td>
                 <td className="py-1 pr-2 text-fg">“{v.transcript}”</td>
-                <td className={`tnum py-1 ${v.asrConfidence < 0.6 ? 'text-amber' : 'text-fg-dim'}`}>{v.asrConfidence.toFixed(3)}</td>
+                <td className={`tnum py-1 ${v.asrConfidence != null && v.asrConfidence < 0.6 ? 'text-amber' : 'text-fg-dim'}`}>{fmt.n(v.asrConfidence, 3)}</td>
                 <td className="py-1 pr-2">
                   <span className={v.intent.name === 'unknown' ? 'text-fg-mute' : 'text-teal'}>{v.intent.name}</span>
                   {Object.keys(v.intent.slots).length > 0 && (

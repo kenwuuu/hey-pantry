@@ -1,11 +1,15 @@
+import { playAnimation, stopAnimation, type AnimationCue } from '../animation/playback'
+import { targetSurfaces } from '../animation/surfaces'
 import { isGathering, recipeDefinition } from '../config/recipe'
 import type { DataProvider, ProviderCommand, ProviderKind } from '../contracts/provider'
-import type { ParsedIntent } from '../contracts/voice'
+import type { ParsedIntent, VoiceCommand } from '../contracts/voice'
+import { findItem } from '../inventory/status'
 import { taskSurfaceIds } from '../inventory/taskSurfaces'
 import { HttpInventoryRepository, LocalInventoryRepository, type InventoryRepository } from '../inventory/repository'
 import { HardwareProvider } from '../providers/HardwareProvider'
 import { SimulationProvider } from '../sim/SimulationProvider'
 import type { WebcamPose } from '../vision/webcamPose'
+import { animationCommand } from '../voice/animationCues'
 import { parseUtterance } from '../voice/parser'
 import { describeRecipeLocations, matchRecipes, recipeLocations, type RecipeLocations } from '../voice/recipeLocations'
 import { history } from './history'
@@ -51,6 +55,7 @@ export async function reloadInventory() {
 export let webcam: WebcamPose | null = null
 let startToken = 0
 let recipeQuestion = 0
+let animationRequest = 0
 
 async function answerRecipeQuestion(command: Extract<ProviderCommand, { type: 'voice.utterance' }>, intent: ParsedIntent) {
   const request = ++recipeQuestion
@@ -87,12 +92,35 @@ async function answerRecipeQuestion(command: Extract<ProviderCommand, { type: 'v
   readAloud(reply)
 }
 
+function publishVoice(command: VoiceCommand, cue?: AnimationCue) {
+  app.pushVoice(command)
+  if (command.status === 'executed' && cue && targetSurfaces(app.get().config, cue.target).length) playAnimation(cue)
+}
+
+function answerAnimationCommand(command: Extract<ProviderCommand, { type: 'voice.utterance' }>, intent: ParsedIntent) {
+  const started = performance.now()
+  const state = app.get()
+  const id = `animation-${++animationRequest}`
+  const result = animationCommand(intent, state.config)
+  const asrConfidence = command.asrConfidence ?? null
+  const rejected = asrConfidence !== null && asrConfidence < 0.6
+  const status = rejected ? 'rejected' : 'cue' in result ? 'executed' : 'failed'
+  const detail = rejected ? 'ASR confidence below 0.60' : 'detail' in result ? result.detail : undefined
+  const action = 'cue' in result && !rejected ? result.action : detail ?? ''
+  const t = state.frame?.t ?? 0
+  const wallMs = Date.now()
+  publishVoice({ id, t, wallMs, transcript: command.transcript, asrConfidence, intent, action, status, detail,
+    latencyMs: Math.round(performance.now() - started) }, 'cue' in result ? result.cue : undefined)
+  app.pushEvent({ id, t, wallMs, kind: 'command', level: status === 'executed' ? 'info' : 'warn', source: 'voice', message: action })
+}
+
 export function startProvider(kind: ProviderKind) {
   provider?.stop()
   provider = null
   webcam?.stop()
   webcam = null
   history.clear()
+  stopAnimation()
   const token = ++startToken
   if (kind === 'webcam') {
     // camera permission and the model load first; the pipeline starts once frames can flow
@@ -135,6 +163,10 @@ function runProvider(kind: ProviderKind, p: DataProvider) {
         void answerRecipeQuestion(cmd, intent)
         return
       }
+      if (intent.name === 'animation.trace' || intent.name === 'animation.wave') {
+        answerAnimationCommand(cmd, intent)
+        return
+      }
     }
     p.send(cmd)
   } })
@@ -146,7 +178,14 @@ function runProvider(kind: ProviderKind, p: DataProvider) {
       app.set({ frame })
     },
     event: (e) => app.pushEvent(e),
-    voice: (v) => app.pushVoice(v),
+    voice(command) {
+      if (provider !== p) return
+      const item = command.status === 'executed' && command.intent.name === 'inventory.locate'
+        ? findItem(app.get().inventory, String(command.intent.slots.item))
+        : null
+      const cue: AnimationCue | undefined = item ? { id: 'cabinet-trace', target: { kind: 'surfaces', ids: [item.cabinetId] } } : undefined
+      publishVoice(command, cue)
+    },
     recipe: (r) => app.set({ recipe: r, recipeLocations: null }),
     status: (status, detail) => app.set({ providerStatus: status, providerDetail: detail ?? '' }),
     inventoryChanged: () => void reloadInventory(),

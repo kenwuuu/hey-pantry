@@ -13,7 +13,9 @@ import { app, useApp } from '../../state/store'
 import { useWallWindow } from '../../state/wallWindow'
 import { buildContentSpec } from './content'
 import { drawProjectionContent } from './projectionContent'
-import { drawHomographyWarp, useContentCanvas } from './OpticsViews'
+import { drawMappedCanvas } from './canvasWarp'
+import { useContentCanvas } from './OpticsViews'
+import { ProjectorAnimations } from './ProjectorAnimations'
 
 type Resolution = ProjectorSpec['resolution']
 const CORNERS = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
@@ -168,19 +170,14 @@ export function ProjectorOutput() {
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, resolution.width, resolution.height)
     if (!H || !ready || !contentCorners) return
-    ctx.save()
-    ctx.beginPath()
-    contentCorners.forEach(({ u, v }, i) => i ? ctx.lineTo(u, v) : ctx.moveTo(u, v))
-    ctx.closePath()
-    ctx.clip()
-    drawHomographyWarp(ctx, canvas, H)
-    ctx.restore()
+    drawMappedCanvas(ctx, canvas, H, contentCorners)
   }, [canvas, contentCorners, H, ready, resolution, content.version])
 
   return (
-    <div style={{ ...FILL, background: '#000' }}>
+    <div style={{ ...FILL, background: '#000', isolation: 'isolate' }}>
       <canvas ref={out} aria-label="Projector output raster" role="img" width={resolution.width} height={resolution.height}
         style={{ ...FILL, display: 'block', objectFit: 'contain' }} />
+      {mode === 'project' && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorAnimations config={cfg} />}
       {calibrating && surfaceId && corners && (
         <CornerHandles key={`${surfaceId}:${resolution.width}x${resolution.height}`} surfaceId={surfaceId} corners={corners} resolution={resolution} />
       )}

@@ -5,6 +5,8 @@ export type IntentName =
   | 'recipe.goto'
   | 'recipe.gather'
   | 'recipe.ingredientLocations'
+  | 'animation.trace'
+  | 'animation.wave'
   | 'inventory.add'
   | 'inventory.use'
   | 'inventory.locate'

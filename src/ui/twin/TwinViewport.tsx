@@ -14,6 +14,7 @@ import { Prov } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { CameraRig } from './scene/CameraRig'
 import { Cabinets, Fixtures, Room } from './scene/Kitchen'
+import { Animations } from './scene/Animations'
 import { FloorInteraction, ProximityLines, SimBody, TrackMarker, Trail } from './scene/Operator'
 import { ProjectorRig } from './scene/ProjectorRig'
 import { Zones } from './scene/Zones'
@@ -63,6 +64,7 @@ export function TwinViewport() {
         <Room />
         <Fixtures />
         <Cabinets />
+        <Animations />
         <CameraRig />
         <ProjectorRig />
         {layers.zones && <Zones />}

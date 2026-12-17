@@ -7,6 +7,7 @@ export type IntentName =
   | 'recipe.ingredientLocations'
   | 'animation.trace'
   | 'animation.wave'
+  | 'animation.ripple'
   | 'inventory.add'
   | 'inventory.use'
   | 'inventory.locate'

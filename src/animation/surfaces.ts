@@ -1,5 +1,7 @@
 import type { Quad, Vec3 } from '../contracts/geometry'
 import { WALL_SURFACE_ID, type KitchenConfig, type WallId } from '../contracts/kitchen'
+import { rasterQuadHomography } from '../spatial/homography'
+import { rasterMappingFor } from '../spatial/rasterMapping'
 import { cabinetFront, canProject, wallNormal } from '../spatial/surfaces'
 import { len3, sub3 } from '../spatial/vec'
 import { wallBandCorners } from '../spatial/wallSurface'
@@ -24,6 +26,15 @@ export interface AnimationSurface {
 export type AnimationTarget =
   | { kind: 'cabinets'; projectableOnly?: boolean }
   | { kind: 'surfaces'; ids: readonly string[] }
+
+/** Resolve just the faces that the calibrated projector can actually illuminate. */
+export function mappedAnimationFaces(config: KitchenConfig, surfaces: readonly AnimationSurface[]) {
+  return surfaces.flatMap((surface) => {
+    const corners = surface.projectable ? rasterMappingFor(config, surface.id)?.corners : undefined
+    const warp = corners && rasterQuadHomography(corners)
+    return corners && warp ? [{ surface, corners, warp }] : []
+  })
+}
 
 function layoutPosition(wall: WallId, corners: Quad<Vec3>, roomWidth: number): number {
   const [left, right] = corners

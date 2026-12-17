@@ -28,7 +28,7 @@ function toNumber(w: string | undefined): number | null {
 }
 
 function clean(s: string): string {
-  return s.toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim().replace(/^(hey pantry|pantry|okay|ok)\s+/, '')
+  return s.toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim().replace(/^(hey pantry|hey|pantry|okay|ok)\s+/, '')
 }
 
 const stripArticles = (s: string) => s.replace(/^(the|some|a|an|my|of)\s+/, '').replace(/^(the|some)\s+/, '').trim()
@@ -67,6 +67,9 @@ export function parseUtterance(raw: string): ParsedIntent {
     if (n !== null) return { name: 'recipe.goto', slots: { step: n }, confidence: 0.93 }
   }
 
+  if ((m = s.match(/^where are (?:the )?ingredients for (.+)$/))) {
+    return { name: 'recipe.ingredientLocations', slots: { recipe: m[1] }, confidence: 0.95 }
+  }
   if ((m = s.match(/^where(?:'s| is| are| did i put)? (?:the |my )?(.+?)(?: kept| stored)?$/))) {
     return { name: 'inventory.locate', slots: { item: stripArticles(m[1]) }, confidence: 0.92 }
   }
@@ -108,6 +111,7 @@ export function parseUtterance(raw: string): ParsedIntent {
 
 /** Example utterances surfaced as one-tap injections in simulation. */
 export const SAMPLE_UTTERANCES = [
+  'Where are the ingredients for shrimp fried rice?',
   'Trace the cabinets',
   'Play a wave on the cabinets',
   'Play a wave on cabinet U2',

@@ -170,7 +170,7 @@ export class SimulationProvider implements DataProvider {
       case 'voice.utterance': {
         // utterances are handled strictly in arrival order, like a single ASR stream
         const transcript = cmd.transcript
-        this.voiceQueue = this.voiceQueue.then(() => this.handleUtterance(transcript)).catch(() => {})
+        this.voiceQueue = this.voiceQueue.then(() => this.handleUtterance(transcript, cmd.asrConfidence)).catch(() => {})
         break
       }
       case 'lights.set':
@@ -515,13 +515,13 @@ export class SimulationProvider implements DataProvider {
     return true
   }
 
-  private async handleUtterance(transcript: string) {
+  private async handleUtterance(transcript: string, recognizedConfidence?: number) {
     const t0 = this.t
     const truth = this.truthPosition()
     // far-field mic array is co-located with the projector on the ceiling
     const micDist = len3(sub3(v3(truth.x, truth.y, 1.6), this.cfg.projector.position))
     const nearRange = this.faces.length ? Math.max(0, 1 - Math.hypot(truth.x - 2.48, truth.y - 0.6) / 1.2) : 0
-    const asrConfidence = clamp(0.975 - 0.035 * micDist - 0.12 * nearRange + fbm(47, this.t / 700) * 0.02, 0.3, 0.995)
+    const asrConfidence = recognizedConfidence ?? clamp(0.975 - 0.035 * micDist - 0.12 * nearRange + fbm(47, this.t / 700) * 0.02, 0.3, 0.995)
     const intent = parseUtterance(transcript)
     let status: CommandStatus = 'executed'
     let action = ''

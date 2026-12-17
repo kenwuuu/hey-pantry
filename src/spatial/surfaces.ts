@@ -36,6 +36,10 @@ export const applianceBox = (a: ApplianceSpec, cfg: KitchenConfig) => mountedBox
 export const countertopBox = (c: CountertopSpec, cfg: KitchenConfig) =>
   mountedBox({ ...c, elevation: c.height - c.thickness, height: c.thickness }, cfg.room.width)
 
+export function locationLabel(cfg: KitchenConfig, id: string): string {
+  return cfg.cabinets.find((x) => x.id === id)?.label ?? cfg.appliances.find((x) => x.id === id)?.label ?? id
+}
+
 type FrontProfile = Pick<CabinetSpec, 'width' | 'depth' | 'angledFront'>
 
 export function cabinetAngle(c: FrontProfile): CabinetSpec['angledFront'] {

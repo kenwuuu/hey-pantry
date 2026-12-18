@@ -3,13 +3,21 @@ import { BANDS, noise1, type AudioFrame } from './audio'
 /** Draws one frame. Canvas is already scaled for devicePixelRatio; w/h are CSS px. */
 export type Draw = (ctx: CanvasRenderingContext2D, w: number, h: number, f: AudioFrame) => void
 
+export interface DrawOptions {
+  /**
+   * Leave the background transparent instead of painting the dashboard colour.
+   * Use it on the projector, where any background shows as light on the door.
+   */
+  transparent?: boolean
+}
+
 export interface Visualizer {
   id: string
   name: string
   kind: 'circular' | 'linear' | 'organic'
   style: 'solid' | 'gradient'
   blurb: string
-  create: () => Draw
+  create: (o?: DrawOptions) => Draw
 }
 
 // ---------- colour ----------
@@ -40,8 +48,12 @@ function sample(bins: Float32Array, x: number): number {
   return lerp(bins[i], bins[i + 1], p - i)
 }
 
-function clear(ctx: CanvasRenderingContext2D, w: number, h: number) {
+function clear(ctx: CanvasRenderingContext2D, w: number, h: number, o: DrawOptions) {
   ctx.globalCompositeOperation = 'source-over'
+  if (o.transparent) {
+    ctx.clearRect(0, 0, w, h)
+    return
+  }
   ctx.fillStyle = css(BG)
   ctx.fillRect(0, 0, w, h)
 }
@@ -62,12 +74,12 @@ function smoothClosed(ctx: CanvasRenderingContext2D, pts: [number, number][]) {
 
 // ---------- 1. Circular, solid: radial bar halo ----------
 
-const haloRing = (): Draw => {
+const haloRing = (o: DrawOptions = {}): Draw => {
   const N = 72
   const peaks = new Float32Array(N)
   let spin = 0
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const cx = w / 2
     const cy = h / 2
     const R = Math.min(w, h) * 0.24 * (1 + f.beat * 0.05)
@@ -118,12 +130,12 @@ const haloRing = (): Draw => {
 
 // ---------- 2. Circular, gradient: layered aurora orb ----------
 
-const auroraOrb = (): Draw => {
+const auroraOrb = (o: DrawOptions = {}): Draw => {
   const N = 90
   let rot = 0
   const hist: Float32Array[] = Array.from({ length: 3 }, () => new Float32Array(BANDS))
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const cx = w / 2
     const cy = h / 2
     const R = Math.min(w, h) * 0.22
@@ -186,13 +198,13 @@ const auroraOrb = (): Draw => {
 
 // ---------- 3. Linear, solid: segmented LED EQ ----------
 
-const segmentEq = (): Draw => {
+const segmentEq = (o: DrawOptions = {}): Draw => {
   const COLS = 28
   const SEGS = 16
   const peaks = new Float32Array(COLS)
   const peakHold = new Float32Array(COLS)
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const padX = w * 0.08
     const top = h * 0.14
     const bottom = h * 0.84
@@ -228,11 +240,11 @@ const segmentEq = (): Draw => {
 
 // ---------- 4. Linear, gradient: mirrored ribbon EQ + scope ----------
 
-const ribbonEq = (): Draw => {
+const ribbonEq = (o: DrawOptions = {}): Draw => {
   const LAYERS = 4
   const hist: Float32Array[] = Array.from({ length: LAYERS }, () => new Float32Array(BANDS))
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const mid = h / 2
     const amp = h * 0.42
     for (let l = LAYERS - 1; l > 0; l--) hist[l].set(hist[l].map((v, i) => lerp(v, hist[l - 1][i], 0.22)))
@@ -297,7 +309,7 @@ const ribbonEq = (): Draw => {
 interface Node { hx: number; hy: number; x: number; y: number; vx: number; vy: number; glow: number; edges: number[] }
 interface Impulse { a: number; b: number; p: number; speed: number; depth: number }
 
-const neuralMesh = (): Draw => {
+const neuralMesh = (o: DrawOptions = {}): Draw => {
   const COUNT = 64
   const nodes: Node[] = []
   const impulses: Impulse[] = []
@@ -329,7 +341,7 @@ const neuralMesh = (): Draw => {
   }
 
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const sx = w * 0.44
     const sy = h * 0.42
     const cx = w / 2
@@ -422,7 +434,7 @@ const neuralMesh = (): Draw => {
 
 interface Mote { a: number; r: number; z: number; speed: number; hub: boolean; x: number; y: number }
 
-const synapseSwarm = (): Draw => {
+const synapseSwarm = (o: DrawOptions = {}): Draw => {
   const COUNT = 240
   const motes: Mote[] = Array.from({ length: COUNT }, (_, i) => ({
     a: Math.random() * Math.PI * 2,
@@ -434,7 +446,7 @@ const synapseSwarm = (): Draw => {
     y: 0,
   }))
   return (ctx, w, h, f) => {
-    clear(ctx, w, h)
+    clear(ctx, w, h, o)
     const cx = w / 2
     const cy = h / 2
     const R = Math.min(w, h) * 0.42

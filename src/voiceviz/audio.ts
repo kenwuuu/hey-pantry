@@ -58,6 +58,9 @@ export function noise1(x: number): number {
   return h(i) * (1 - u) + h(i + 1) * u
 }
 
+/** Rough spoken duration of a reply, for when TTS gives no timing events. */
+const estimateSeconds = (text: string) => Math.max(1.2, text.trim().split(/\s+/).length * 0.3)
+
 const BAND_HZ = Array.from({ length: BANDS + 1 }, (_, i) => 70 * Math.pow(7000 / 70, i / BANDS))
 const BAND_CENTER = BAND_HZ.slice(0, BANDS).map((lo, i) => Math.sqrt(lo * BAND_HZ[i + 1]))
 
@@ -165,18 +168,33 @@ export class VoiceAudio {
     return !!this.micStream
   }
 
+  private micWanted = false
+  private micPending: Promise<void> | null = null
+
   async startMic(): Promise<void> {
+    this.micWanted = true
     if (this.micStream) return
+    if (this.micPending) return this.micPending
     const ctx = this.ensureCtx()
-    const stream = await navigator.mediaDevices.getUserMedia({
+    this.micPending = navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    }).then((stream) => {
+      // Stopped while the permission prompt was open: release the mic at once.
+      if (!this.micWanted) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      this.micStream = stream
+      this.micAnalyser = this.makeAnalyser(ctx)
+      ctx.createMediaStreamSource(stream).connect(this.micAnalyser)
+    }).finally(() => {
+      this.micPending = null
     })
-    this.micStream = stream
-    this.micAnalyser = this.makeAnalyser(ctx)
-    ctx.createMediaStreamSource(stream).connect(this.micAnalyser)
+    return this.micPending
   }
 
   stopMic() {
+    this.micWanted = false
     this.micStream?.getTracks().forEach((t) => t.stop())
     this.micStream = null
     this.micAnalyser = null
@@ -189,32 +207,45 @@ export class VoiceAudio {
   /** Speak a reply with browser TTS; visuals follow its word boundaries. */
   speak(text: string, onEnd?: () => void) {
     if (!('speechSynthesis' in window)) {
-      this.tts.start(Math.max(1.2, text.split(/\s+/).length * 0.32), 120, this.now())
+      this.tts.start(estimateSeconds(text), 120, this.now())
       setTimeout(() => onEnd?.(), 1500)
       return
     }
     window.speechSynthesis.cancel()
     const u = new SpeechSynthesisUtterance(text)
     u.rate = 1.02
-    u.onstart = () => {
+    this.trackUtterance(u, text)
+    if (onEnd) {
+      u.addEventListener('end', () => onEnd())
+      u.addEventListener('error', () => onEnd())
+    }
+    window.speechSynthesis.speak(u)
+  }
+
+  /**
+   * Follow an utterance the app speaks itself, so the visuals react to the
+   * reply. Uses listeners, so the caller's own onend/onerror stay intact.
+   */
+  trackUtterance(u: SpeechSynthesisUtterance, text: string) {
+    let started = false
+    let finished = false
+    u.addEventListener('start', () => {
+      started = true
       this.ttsSpeaking = true
       this.tts.start(0, 120, this.now())
-    }
-    u.onboundary = () => this.tts.word()
+    })
+    u.addEventListener('boundary', () => this.tts.word())
     const done = () => {
+      finished = true
+      if (!started) return
       this.ttsSpeaking = false
       this.tts.stop()
-      onEnd?.()
     }
-    u.onend = done
-    u.onerror = done
-    window.speechSynthesis.speak(u)
+    u.addEventListener('end', done)
+    u.addEventListener('error', done)
     // Some systems have no voice and never start; animate an estimated reply anyway.
     setTimeout(() => {
-      if (!this.ttsSpeaking && !this.tts.active && window.speechSynthesis.speaking === false) {
-        this.tts.start(Math.max(1.2, text.split(/\s+/).length * 0.3), 120, this.now())
-        setTimeout(() => onEnd?.(), 1500)
-      }
+      if (!started && !finished) this.tts.start(estimateSeconds(text), 120, this.now())
     }, 700)
   }
 
@@ -304,8 +335,10 @@ export class VoiceAudio {
     return clamp((rms - 0.006) * 9)
   }
 
+  /** Advance one frame. Several canvases may call this per frame; only the first does work. */
   tick(): AudioFrame {
     const t = this.now()
+    if (t - this.last < 0.004) return this.frame
     const dt = Math.min(0.1, Math.max(0.001, t - this.last || 1 / 60))
     this.last = t
     const f = this.frame

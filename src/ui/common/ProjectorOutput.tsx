@@ -11,6 +11,7 @@ import { clamp } from '../../spatial/vec'
 import { outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { useWallWindow } from '../../state/wallWindow'
+import { ProjectorVoice } from '../../voiceviz/ProjectorVoice'
 import { buildContentSpec } from './content'
 import { drawProjectionContent } from './projectionContent'
 import { drawMappedCanvas } from './canvasWarp'
@@ -175,6 +176,7 @@ export function ProjectorOutput() {
 
   return (
     <div style={{ ...FILL, background: '#000', isolation: 'isolate' }}>
+      {(mode === 'project' || mode === 'blackout') && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorVoice config={cfg} />}
       <canvas ref={out} aria-label="Projector output raster" role="img" width={resolution.width} height={resolution.height}
         style={{ ...FILL, display: 'block', objectFit: 'contain' }} />
       {mode === 'project' && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorAnimations config={cfg} />}

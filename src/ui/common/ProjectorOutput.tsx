@@ -8,7 +8,7 @@ import { initialRasterQuad, isRasterQuad, rasterMappingFor, sameRasterResolution
 import { canProject } from '../../spatial/surfaces'
 import { wallWindowRasterQuad } from '../../spatial/wallSurface'
 import { clamp } from '../../spatial/vec'
-import { outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
+import { adjacentCalibrationCabinet, outputSurface, setRasterMapping, stepCalibrationCabinet, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { useWallWindow } from '../../state/wallWindow'
 import { buildContentSpec } from './content'
@@ -21,14 +21,49 @@ type Resolution = ProjectorSpec['resolution']
 const CORNERS = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
 const FILL: CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%' }
 
-function CornerHandles({ surfaceId, corners, resolution }: { surfaceId: string; corners: Quad<Pixel>; resolution: Resolution }) {
+export function CalibrationNavigation() {
+  const cfg = useApp((s) => s.config)
+  const { mode, cabinetId, draft } = useProjectorOutput()
+  const surface = outputSurface(cfg, cabinetId)
+  const disabled = !!draft || !adjacentCalibrationCabinet(cfg, cabinetId, 1)
+
+  if (mode !== 'calibrate') return null
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap', fontSize: 12 }}>
+      <span aria-live="polite" style={{ color: '#56c1ff' }}>{surface?.label ?? 'No projectable surfaces'}</span>
+      <button type="button" title="Next cabinet (N) · Previous cabinet (Shift+N)"
+        disabled={disabled}
+        onClick={() => stepCalibrationCabinet(1)}
+        style={{ border: '1px solid #2e4560', borderRadius: 3, background: '#0f1b29', color: '#f1f5fa', padding: '3px 8px', opacity: disabled ? 0.4 : 1 }}>
+        Next cabinet →
+      </button>
+    </div>
+  )
+}
+
+function CornerHandles({ surfaceId, corners, resolution, fullscreen }: { surfaceId: string; corners: Quad<Pixel>; resolution: Resolution; fullscreen: boolean }) {
   const drag = useRef<{ pointerId: number; index: number | null; start: Pixel; original: Quad<Pixel> } | null>(null)
   const svg = useRef<SVGSVGElement>(null)
+  const [focused, setFocused] = useState<number | null>(null)
   const { width, height } = resolution
   const r = Math.max(7, Math.min(width, height) * 0.018)
 
-  const nextCorners = (index: number, p: Pixel) => {
-    const next: Quad<Pixel> = [...corners]
+  useEffect(() => {
+    const editor = svg.current
+    if (!editor) return
+    const doc = editor.ownerDocument
+    const focusFirst = () => {
+      if (doc.hasFocus() && !editor.contains(doc.activeElement)) {
+        editor.querySelector('circle')?.focus({ preventScroll: true })
+      }
+    }
+    focusFirst()
+    if (fullscreen) doc.defaultView?.addEventListener('focus', focusFirst)
+    return () => doc.defaultView?.removeEventListener('focus', focusFirst)
+  }, [fullscreen])
+
+  const nextCorners = (index: number, p: Pixel, base = corners) => {
+    const next: Quad<Pixel> = [...base]
     next[index] = { u: clamp(Math.round(p.u), 0, width), v: clamp(Math.round(p.v), 0, height) }
     return isRasterQuad(next, resolution) ? next : null
   }
@@ -49,6 +84,7 @@ function CornerHandles({ surfaceId, corners, resolution }: { surfaceId: string; 
     const p = rasterPoint(e)
     if (!p) return
     drag.current = { pointerId: e.pointerId, index, start: p, original: corners }
+    if (index !== null) e.currentTarget.focus({ preventScroll: true })
     svg.current?.setPointerCapture(e.pointerId)
     e.preventDefault()
   }
@@ -96,19 +132,41 @@ function CornerHandles({ surfaceId, corners, resolution }: { surfaceId: string; 
           cx={u}
           cy={v}
           r={r}
-          fill="#16120a"
-          stroke="#fbbf24"
-          strokeWidth={2}
+          fill={focused === index ? '#56c1ff' : '#16120a'}
+          stroke={focused === index ? '#fff' : '#fbbf24'}
+          strokeWidth={focused === index ? 3 : 2}
           vectorEffect="non-scaling-stroke"
-          style={{ cursor: 'grab' }}
+          style={{ cursor: 'grab', outline: 'none' }}
+          onFocus={() => setFocused(index)}
+          onBlur={() => setFocused(null)}
           onPointerDown={(e) => begin(e, index)}
           onKeyDown={(e) => {
+            if (e.ctrlKey || e.altKey || e.metaKey) return
+            if (e.key === 'Tab') {
+              const next = index + (e.shiftKey ? -1 : 1)
+              if (fullscreen || (next >= 0 && next < CORNERS.length)) {
+                e.preventDefault()
+                e.stopPropagation()
+                svg.current?.querySelectorAll('circle')[(next + CORNERS.length) % CORNERS.length]?.focus({ preventScroll: true })
+              }
+              return
+            }
+            if (e.key.toLowerCase() === 'n') {
+              e.preventDefault()
+              e.stopPropagation()
+              if (!e.repeat && !drag.current) stepCalibrationCabinet(e.shiftKey ? -1 : 1)
+              return
+            }
             const step = e.shiftKey ? 10 : 1
             const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
             const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0
             if (!dx && !dy) return
             e.preventDefault()
-            const next = nextCorners(index, { u: u + dx, v: v + dy })
+            e.stopPropagation()
+            if (drag.current) return
+            const base = rasterMappingFor(app.get().config, surfaceId)?.corners ?? corners
+            const p = base[index]
+            const next = nextCorners(index, { u: p.u + dx, v: p.v + dy }, base)
             if (next) setRasterMapping(surfaceId, resolution, next)
           }}
         >
@@ -120,7 +178,7 @@ function CornerHandles({ surfaceId, corners, resolution }: { surfaceId: string; 
 }
 
 /** A native-size raster rendered in both the dashboard and the projector window. */
-export function ProjectorOutput() {
+export function ProjectorOutput({ fullscreen = false }: { fullscreen?: boolean }) {
   const { mode, cabinetId, follow, draft } = useProjectorOutput()
   const cfg = useApp((s) => s.config)
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
@@ -177,9 +235,9 @@ export function ProjectorOutput() {
     <div style={{ ...FILL, background: '#000', isolation: 'isolate' }}>
       <canvas ref={out} aria-label="Projector output raster" role="img" width={resolution.width} height={resolution.height}
         style={{ ...FILL, display: 'block', objectFit: 'contain' }} />
-      {mode === 'project' && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorAnimations config={cfg} />}
+      {(mode === 'project' || mode === 'blackout') && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorAnimations config={cfg} />}
       {calibrating && surfaceId && corners && (
-        <CornerHandles key={`${surfaceId}:${resolution.width}x${resolution.height}`} surfaceId={surfaceId} corners={corners} resolution={resolution} />
+        <CornerHandles key={`${surfaceId}:${resolution.width}x${resolution.height}`} surfaceId={surfaceId} corners={corners} resolution={resolution} fullscreen={fullscreen} />
       )}
     </div>
   )
@@ -192,6 +250,7 @@ export function ProjectorOutputWindow() {
 
 function FullscreenSurface() {
   const root = useRef<HTMLDivElement>(null)
+  const calibrating = useProjectorOutput((s) => s.mode === 'calibrate')
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -213,10 +272,14 @@ function FullscreenSurface() {
 
   return (
     <div ref={root} style={{ ...FILL, background: '#000' }}>
-      <ProjectorOutput />
-      {!fullscreen && (
+      <ProjectorOutput fullscreen={fullscreen} />
+      {(!fullscreen || calibrating) && (
         <div style={{ position: 'absolute', right: 14, top: 14, color: 'white', background: '#171717', padding: 8, font: '14px system-ui' }}>
-          <button onClick={() => void enterFullscreen()}>Enter fullscreen</button>
+          {!fullscreen && <button onClick={() => void enterFullscreen()}>Enter fullscreen</button>}
+          {calibrating && <>
+            <CalibrationNavigation />
+            <div style={{ fontSize: 11, color: '#b4c2d2', marginTop: 4 }}>Tab / Shift+Tab corner · ↑ ↓ ← → move · N / Shift+N cabinet</div>
+          </>}
           {error && <p role="alert">{error}</p>}
         </div>
       )}

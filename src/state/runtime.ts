@@ -86,8 +86,10 @@ async function answerRecipeQuestion(command: Extract<ProviderCommand, { type: 'v
   const id = `recipe-question-${request}`
   const status = locations ? 'executed' : 'failed'
   app.set({ recipeLocations: locations })
-  app.pushVoice({ id, t: state.frame?.t ?? 0, wallMs, transcript: command.transcript, asrConfidence: command.asrConfidence ?? null, intent,
-    action: reply, status, latencyMs: Math.round(performance.now() - started) })
+  const ids = [...new Set(locations?.ingredients.flatMap((ingredient) => ingredient.locations.map(({ cabinetId }) => cabinetId)))]
+  const cue: AnimationCue = { id: 'cabinet-trace', target: { kind: 'surfaces', ids } }
+  publishVoice({ id, t: state.frame?.t ?? 0, wallMs, transcript: command.transcript, asrConfidence: command.asrConfidence ?? null, intent,
+    action: reply, status, latencyMs: Math.round(performance.now() - started) }, cue)
   app.pushEvent({ id, t: state.frame?.t ?? 0, wallMs, kind: 'command', level: locations ? 'info' : 'warn', source: 'voice', message: reply })
   readAloud(reply)
 }
@@ -163,7 +165,7 @@ function runProvider(kind: ProviderKind, p: DataProvider) {
         void answerRecipeQuestion(cmd, intent)
         return
       }
-      if (intent.name === 'animation.trace' || intent.name === 'animation.wave') {
+      if (intent.name === 'animation.trace' || intent.name === 'animation.wave' || intent.name === 'animation.ripple') {
         answerAnimationCommand(cmd, intent)
         return
       }

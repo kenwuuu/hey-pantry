@@ -138,9 +138,12 @@ to bring across the saved corner mappings.
    same display resolution on the computer.
 2. In *04 Projection → Projector output*, open the projector window, move it onto the
    projector display, then choose **Enter fullscreen** in that window.
-3. Pick a cabinet and choose **Edit corners**. Drag the grid into position, then
-   fit each corner using the projector window or the dashboard raster. Edits save on
-   release. Repeat for each cabinet you can reach from this projector position.
+3. Pick a cabinet and choose **Edit mapping** above the projector raster, or
+   **Edit corners** in the Projector output panel. Drag the grid or its corners to fit
+   the cabinet. Use Tab / Shift+Tab to select corners, the arrow keys to move by one
+   projector pixel, and Shift+arrow keys to move by ten. Pointer edits save on release
+   and keyboard edits save immediately. Use **Next cabinet** or N / Shift+N to move
+   between cabinets, including when the raster is maximized.
 4. Choose **Project recipe**. Select one mapped cabinet or enable **Follow cabinet
    selection during playback** to switch between mapped cabinets without moving the
    projector. **Blackout** clears the image while leaving the projector window open.
@@ -154,16 +157,24 @@ If the projector moves, calibrate each destination again.
 
 ### Voice animations
 
-In **05 Voice**, try **Trace the cabinets**, **Play a wave on the cabinets**, or
-**Play a wave on cabinet U2**. A successful lookup such as **Where is the
-cumin?** traces the cabinet holding the ingredient. A single sweep follows
-each connected outline and moves on to the next run at a gap.
+In **04 Projection**, use the animation buttons to preview the mapped cabinet
+faces. **Trace individual** traces each cabinet's own outline. **Trace groups**
+follows connected outer outlines. Both give each edge equal trace time.
+**Play wave** sweeps a band across the faces, and **Play ripple** expands concentric
+rings from the center, clearing the mapped faces behind the final ring.
+**Wave + hold** and **Ripple + hold** illuminate the mapped faces for three seconds
+before wiping the color away with the respective wave or ripple geometry.
 
-The 3D twin previews the effects immediately. For a physical fixed projector,
-map the corners of each face you want to include and select **Project recipe**.
-The animation uses every mapped face in its target group in the same frame.
-For a trace that lands on the physical edges, place the calibration corners
-on those edges. The animation plays over the recipe and ends automatically.
+In **05 Voice**, try **Trace individual cabinets**, **Trace cabinet groups**,
+**Play a wave on cabinet U2**, or **Play a ripple and hold**. A successful lookup
+such as **Where is the cumin?** traces its cabinet. Recipe ingredient-location
+questions trace the cabinets containing the ingredients.
+
+The 3D twin previews effects immediately. For a fixed projector, map the corners
+of each face you want to include. For traces that land on physical edges, place
+calibration corners on those edges. The animation plays over the recipe in
+**Project recipe** mode and over a black raster in **Blackout** mode. The raster
+remains black after the animation ends.
 
 Add effects in `src/animation/effects.ts`. A `surface` effect prepares from
 the resolved front geometry and draws in local metres. A `canvas` effect draws

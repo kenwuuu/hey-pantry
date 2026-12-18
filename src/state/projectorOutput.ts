@@ -69,6 +69,23 @@ export function outputSurface(cfg: KitchenConfig, id: string | null): OutputSurf
   return all.find((s) => s.id === id) ?? all[0]
 }
 
+/** Walk the cabinet list in mapping order, wrapping at either end. */
+export function adjacentCalibrationCabinet(cfg: KitchenConfig, id: string | null, direction: 1 | -1): string | null {
+  const ids = cfg.cabinets.filter(canProject).map((cabinet) => cabinet.id)
+  if (!ids.length) return null
+  const current = outputSurface(cfg, id)?.id
+  const index = ids.findIndex((cabinetId) => cabinetId === current)
+  if (index === -1) return direction === 1 ? ids[0] : ids[ids.length - 1]
+  return ids.length > 1 ? ids[(index + direction + ids.length) % ids.length] : null
+}
+
+export function stepCalibrationCabinet(direction: 1 | -1) {
+  const { mode, cabinetId, draft } = useProjectorOutput.getState()
+  if (mode !== 'calibrate' || draft) return
+  const next = adjacentCalibrationCabinet(app.get().config, cabinetId, direction)
+  if (next) useProjectorOutput.setState({ cabinetId: next, draft: null })
+}
+
 export function setRasterMapping(surfaceId: string, resolution: ProjectorSpec['resolution'], corners: Quad<Pixel> | null) {
   const { config } = app.get()
   if (!sameRasterResolution(config.projector.resolution, resolution) ||

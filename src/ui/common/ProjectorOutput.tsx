@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { createPortal } from 'react-dom'
 import type { Pixel, Quad } from '../../contracts/geometry'
 import { WALL_SURFACE_ID, type ProjectorSpec } from '../../contracts/kitchen'
+import { PotluckOverlay } from '../../potluck-demo/PotluckOverlay'
 import { rasterQuadHomography } from '../../spatial/homography'
 import { isMotorizedProjector } from '../../spatial/projector'
 import { initialRasterQuad, isRasterQuad, rasterMappingFor, sameRasterResolution, translateRasterQuad } from '../../spatial/rasterMapping'
@@ -239,6 +240,7 @@ export function ProjectorOutput({ fullscreen = false }: { fullscreen?: boolean }
       <canvas ref={out} aria-label="Projector output raster" role="img" width={resolution.width} height={resolution.height}
         style={{ ...FILL, display: 'block', objectFit: 'contain' }} />
       {(mode === 'project' || mode === 'blackout') && !shutterClosed && !isMotorizedProjector(cfg.projector) && <ProjectorAnimations config={cfg} />}
+      {(mode === 'project' || mode === 'blackout') && !shutterClosed && !isMotorizedProjector(cfg.projector) && <PotluckOverlay config={cfg} />}
       {calibrating && surfaceId && corners && (
         <CornerHandles key={`${surfaceId}:${resolution.width}x${resolution.height}`} surfaceId={surfaceId} corners={corners} resolution={resolution} fullscreen={fullscreen} />
       )}

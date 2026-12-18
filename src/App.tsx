@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { PotluckController } from './potluck-demo/PotluckController'
 import { startProvider } from './state/runtime'
 import { app, launchInLive, useApp } from './state/store'
 import { ProjectorOutputWindow } from './ui/common/ProjectorOutput'
@@ -41,6 +42,7 @@ export default function App() {
         <RightPanel module={module} />
       </aside>
       <ProjectorOutputWindow />
+      <PotluckController />
     </div>
   )
 }

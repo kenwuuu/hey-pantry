@@ -73,6 +73,11 @@ export function NavRail() {
       </div>
       <ProjectionLockCard />
       <div className="flex-1" />
+      <a href="/voice-viz.html" target="_blank" rel="noreferrer" className="mx-2 mb-2 flex items-center gap-3 rounded-[3px] px-2.5 py-[9px] text-fg-dim hover:bg-ink-800 hover:text-fg">
+        <I><path d="M2 10h2M5 7v6M8 4v12M11 6v8M14 8v4M17 10h1" /></I>
+        <span className="flex-1 text-[13.5px]">Voice visualizers</span>
+        <span className="font-mono text-[10.5px] text-fg-mute">↗</span>
+      </a>
       <ErrorCount />
     </nav>
   )

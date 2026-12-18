@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { isGathering, recipeDefinition, recipeIngredients } from '../config/recipe'
+import { voiceAudio } from '../voiceviz/voiceAudio'
 import { app, useApp } from './store'
 
 const supported = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
@@ -33,6 +34,7 @@ export function readAloud(text: string) {
   stopReadingRecipe()
   const utterance = new SpeechSynthesisUtterance(text)
   active = utterance
+  voiceAudio.trackUtterance(utterance, text)
   useRecipeSpeech.setState({ speaking: true, error: '' })
   utterance.onend = () => {
     if (active !== utterance) return

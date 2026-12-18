@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import type { AnimationId } from '../../animation/effects'
+import { playAnimation, stopAnimation, useAnimation } from '../../animation/playback'
 import { DEFAULT_PROJECTION_STYLE, RECIPE_ACCENTS, RECIPE_TEXT_SCALES, type ProjectionStyle } from '../../config/projectionStyle'
 import type { TestPattern } from '../../contracts/telemetry'
 import { fixedProjectorAim, isMotorizedProjector, projectorCoverage } from '../../spatial/projector'
 import { initialRasterQuad, rasterMappingFor, sameRasterResolution } from '../../spatial/rasterMapping'
 import { projectableSurfaces, surfaceFace, type SurfaceFace } from '../../spatial/surfaces'
 import { WALL_SURFACE_ID } from '../../contracts/kitchen'
-import { mappableSurfaces, openProjectorWindow, outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
+import { mappableSurfaces, openProjectorWindow, outputSurface, recipeOutputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { ContentPreview, DoorView, RasterView } from '../common/OpticsViews'
-import { ProjectorOutput } from '../common/ProjectorOutput'
+import { CalibrationNavigation, ProjectorOutput } from '../common/ProjectorOutput'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { RecipeControls } from './RecipeControls'
@@ -25,6 +27,32 @@ export const PATTERNS: { value: TestPattern; label: string; title: string }[] = 
   { value: 'focus', label: 'Star', title: 'Siemens star for focus' },
 ]
 
+function AnimationTestControls({ compact = false }: { compact?: boolean }) {
+  const cfg = useApp((s) => s.config)
+  const playing = useAnimation((s) => s.playback?.id)
+  const mapped = mappableSurfaces(cfg).some((surface) => surface.id !== WALL_SURFACE_ID && rasterMappingFor(cfg, surface.id))
+  const motorized = isMotorizedProjector(cfg.projector)
+  const unavailable = motorized ? 'Cabinet animations use a fixed projector.' : !mapped ? 'Map at least one cabinet to test projector animations.' : undefined
+  const play = (id: AnimationId) => {
+    if (useProjectorOutput.getState().mode !== 'project') {
+      useProjectorOutput.setState({ mode: 'blackout', draft: null })
+    }
+    playAnimation({ id, target: { kind: 'cabinets', projectableOnly: id !== 'cabinet-trace' && id !== 'cabinet-trace-individual' } })
+  }
+
+  return (
+    <div className={compact ? 'flex shrink-0 gap-1' : 'mb-2 flex flex-wrap items-center gap-1'}>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'cabinet-trace-individual'} disabled={!!unavailable} title={unavailable ?? 'Outline every cabinet separately, including shared edges'} onClick={() => play('cabinet-trace-individual')}>Trace individual</Btn>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'cabinet-trace'} disabled={!!unavailable} title={unavailable ?? 'Trace the outer outline of connected cabinets'} onClick={() => play('cabinet-trace')}>Trace groups</Btn>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'wave'} disabled={!!unavailable} title={unavailable} onClick={() => play('wave')}>Play wave</Btn>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'ripple'} disabled={!!unavailable} title={unavailable} onClick={() => play('ripple')}>Play ripple</Btn>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'wave-hold'} disabled={!!unavailable} title={unavailable ?? 'Wave, hold the mapped faces for 3 seconds, then wipe away'} onClick={() => play('wave-hold')}>Wave + hold</Btn>
+      <Btn className={compact ? 'py-0.5!' : ''} active={playing === 'ripple-hold'} disabled={!!unavailable} title={unavailable ?? 'Ripple, hold the mapped faces for 3 seconds, then wipe away'} onClick={() => play('ripple-hold')}>Ripple + hold</Btn>
+      {!compact && unavailable && <p className="w-full text-[12px] text-fg-dim">{unavailable}</p>}
+    </div>
+  )
+}
+
 function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
   const { mode, popup, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, popup, cabinetId, follow }) => ({ mode, popup, cabinetId, follow })))
   const cfg = useApp((s) => s.config)
@@ -38,7 +66,8 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
   const onWall = cfg.projectionTarget === 'wall' && !!cfg.wallSurface
   const activeFace = onWall
     ? surfaces.find((f) => f.id === WALL_SURFACE_ID)
-    : mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : cab
+    : mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : mode === 'project' ? recipeOutputSurface(cfg, cabinetId) : cab
+  const animationOnly = !!cab && !onWall && !recipeOutputSurface(cfg, cab.id)
   const activeMapping = rasterMappingFor(cfg, activeFace?.id ?? null)
 
   return (
@@ -49,6 +78,7 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
           options={[{ value: 'doors', label: 'Doors' }, { value: 'wall', label: 'Back wall', title: cfg.wallSurface ? undefined : 'Set up the wall band in Kitchen → Wall' }]} />
       </div>
       {onWall && <p className="mb-2 text-[12px] text-fg-dim">The window follows you along the wall band and stops at its ends. Map the band once below.</p>}
+      {animationOnly && <p className="mb-2 text-[12px] text-amber">{cab.label} is set to animations only. Map it for animations and voice feedback; the recipe never shows on it.</p>}
       <div className="mb-2 flex flex-wrap gap-1">
         <Btn onClick={() => setBlocked(!openProjectorWindow())}>{popup ? 'Focus projector window' : 'Open projector window'}</Btn>
         {mode && <Btn onClick={() => useProjectorOutput.setState({ mode: null, draft: null })}>Stop output</Btn>}
@@ -66,8 +96,12 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
       <div className="mb-2 flex flex-wrap gap-1">
         <Btn active={mode === 'calibrate'} disabled={!cab} onClick={() => useProjectorOutput.setState({ mode: 'calibrate', draft: null })}>Edit corners</Btn>
         <Btn active={mode === 'project'} disabled={!mapped} onClick={() => useProjectorOutput.setState({ mode: 'project', draft: null })}>Project recipe</Btn>
-        <Btn active={mode === 'blackout'} onClick={() => useProjectorOutput.setState({ mode: 'blackout', draft: null })}>Blackout</Btn>
+        <Btn active={mode === 'blackout'} onClick={() => {
+          stopAnimation()
+          useProjectorOutput.setState({ mode: 'blackout', draft: null })
+        }}>Blackout</Btn>
       </div>
+      <AnimationTestControls />
       <label className="flex items-center gap-2 text-[12px] text-fg-dim">
         <input type="checkbox" checked={follow} disabled={onWall} onChange={(e) => useProjectorOutput.setState({ follow: e.target.checked })} />
         Follow cabinet selection during playback
@@ -77,6 +111,7 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
           <p className="text-[12px] text-fg-dim">{cab.id === WALL_SURFACE_ID
             ? 'Drag each corner onto the corners of the wall band (mark them with tape). The window glides inside this area. Edits save on release.'
             : 'Drag the grid to move it or drag each corner to fit the cabinet. Edits save on release.'}</p>
+          <p className="text-[12px] text-fg-dim">Tab / Shift+Tab selects a corner. Arrow keys move it 1 pixel (Shift moves 10). N / Shift+N moves between cabinets.</p>
           <div className="flex items-center gap-2">
             {selectedMapping ? (
               <>
@@ -239,19 +274,28 @@ export function ProjectionPanel() {
 export function ProjectionStage() {
   const modelSurfaceId = useApp((s) => s.frame?.projector.surfaceId ?? null)
   const cfg = useApp((s) => s.config)
+  const maximized = useApp((s) => s.maximized === 'raster')
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
   const { mode, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, cabinetId, follow }) => ({ mode, cabinetId, follow })))
   const outputSurfaceId = mode === 'project' && cfg.projectionTarget === 'wall' && cfg.wallSurface ? WALL_SURFACE_ID
-    : mode === 'project' && follow ? trackedId : outputSurface(cfg, cabinetId)?.id ?? null
+    : mode === 'project' && follow ? trackedId : mode === 'project' ? recipeOutputSurface(cfg, cabinetId)?.id ?? null : outputSurface(cfg, cabinetId)?.id ?? null
   const surfaceId = mode === 'blackout' ? null : mode ? outputSurfaceId : modelSurfaceId
   const events = useApp((s) => s.events)
   const transitions = useMemo(() => events.filter((e) => e.kind === 'transition').slice(-6).reverse(), [events])
   return (
     <div className="grid h-full min-h-0 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
       <Maximizable id="raster" className="flex min-h-0 flex-col border-r border-line">
-        <StageTitle action={<MaximizeButton id="raster" />} aside={<span className="font-mono text-[10.5px] text-fg-mute">{mode === 'calibrate' ? 'drag corners · projector pixels' : mode ? 'projector window' : 'content quad = door corners projected into the raster (pre-warp)'}</span>}>projector raster</StageTitle>
+        <StageTitle action={<>
+          {mode === 'calibrate' ? <CalibrationNavigation /> : (
+            <button type="button" disabled={!outputSurface(cfg, cabinetId)}
+              className="shrink-0 rounded-[3px] border border-line-strong bg-ink-850 px-2 py-0.5 text-[11px] text-fg-dim hover:text-fg disabled:opacity-40"
+              onClick={() => useProjectorOutput.setState({ mode: 'calibrate', draft: null })}>Edit mapping</button>
+          )}
+          {maximized && <AnimationTestControls compact />}
+          <MaximizeButton id="raster" />
+        </>} aside={<span className="font-mono text-[10.5px] text-fg-mute" title="Tab / Shift+Tab selects a corner. Arrow keys nudge it. N / Shift+N changes cabinets.">{mode === 'calibrate' ? 'Tab corner · ↑ ↓ ← → move · N / Shift+N cabinet' : mode ? 'projector window' : 'content quad = door corners projected into the raster (pre-warp)'}</span>}>projector raster</StageTitle>
         <div className="relative min-h-0 flex-1">
-          {mode ? <ProjectorOutput /> : <RasterView />}
+          {mode ? <ProjectorOutput fullscreen={maximized} /> : <RasterView />}
         </div>
       </Maximizable>
       <div className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">

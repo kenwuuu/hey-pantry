@@ -1,9 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { prepareAnimation } from '../../animation/canvas'
 import { useAnimationSurfaces } from '../../animation/playback'
+import { mappedAnimationFaces } from '../../animation/surfaces'
 import type { KitchenConfig } from '../../contracts/kitchen'
-import { rasterQuadHomography } from '../../spatial/homography'
-import { rasterMappingFor } from '../../spatial/rasterMapping'
 import { drawMappedCanvas } from './canvasWarp'
 
 export function ProjectorAnimations({ config }: { config: KitchenConfig }) {
@@ -17,13 +16,10 @@ export function ProjectorAnimations({ config }: { config: KitchenConfig }) {
     const clockWindow = canvas?.ownerDocument.defaultView
     if (!playback || !ctx || !clockWindow) return
 
-    const animation = prepareAnimation(playback.id, surfaces)
-    const faces = surfaces.flatMap((surface) => {
-      const corners = surface.projectable ? rasterMappingFor(config, surface.id)?.corners : null
-      const warp = corners && rasterQuadHomography(corners)
-      return corners && warp ? [{ corners, warp, face: animation.face(surface) }] : []
-    })
-    if (!faces.length) return
+    const mapped = mappedAnimationFaces(config, surfaces)
+    if (!mapped.length) return
+    const animation = prepareAnimation(playback.id, mapped.map(({ surface }) => surface))
+    const faces = mapped.map(({ surface, corners, warp }) => ({ corners, warp, face: animation.face(surface) }))
 
     let next = 0
     const draw = () => {

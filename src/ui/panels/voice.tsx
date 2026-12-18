@@ -5,6 +5,7 @@ import { stopReadingRecipe, useRecipeSpeech } from '../../state/recipeSpeech'
 import { app, useApp } from '../../state/store'
 import { SAMPLE_UTTERANCES } from '../../voice/parser'
 import { useSpeechRecognition } from '../../voice/useSpeechRecognition'
+import { VoiceProjectionControls } from '../../voiceviz/VoiceProjectionControls'
 import { Prov, Readout, Section } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { StageTitle } from './Stage'
@@ -21,7 +22,7 @@ const GRAMMAR: [string, string][] = [
   ['recipe.goto', '"go to step 4"'],
   ['recipe.gather', '"show the ingredients", "what do I need"'],
   ['recipe.ingredientLocations', '"where are the ingredients for shrimp fried rice?"'],
-  ['animation.trace / wave', '"trace the cabinets", "play a wave on cabinet U2"'],
+  ['animation.trace / wave / ripple', '"trace individual cabinets", "trace cabinet groups", "play a wave on cabinet U2", "play a ripple and hold"'],
   ['inventory.locate', '"where is the cumin"'],
   ['inventory.add', '"add two cans of chickpeas [to P1]"'],
   ['inventory.use', '"used 200 grams of rice", "we\'re out of oil"'],
@@ -109,6 +110,8 @@ export function VoicePanel() {
           </dl>
         </Section>
       )}
+
+      <VoiceProjectionControls />
 
       <Section title="Acoustic path" aside={<Prov p="DER" />}>
         <Readout label="mic array" value={`ceiling @ ${cfg.projector.id}`} p="CFG" />

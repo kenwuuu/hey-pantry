@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { voiceAudio } from '../voiceviz/voiceAudio'
 
 interface RecognitionAlternative {
   transcript: string
@@ -39,6 +40,15 @@ export function useSpeechRecognition() {
     active.current = null
     recognition?.abort()
   }, [])
+
+  // Measure the mic while listening, so the voice visuals react to the speaker.
+  useEffect(() => {
+    if (!listening) return
+    voiceAudio.startMic().catch(() => {
+      // Visuals are optional; recognition works without the level meter.
+    })
+    return () => voiceAudio.stopMic()
+  }, [listening])
 
   function cancel() {
     const recognition = active.current

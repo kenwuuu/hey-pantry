@@ -5,6 +5,7 @@ import type { Recipe, RecipeIngredient } from '../contracts/recipe'
 import { locationLabel } from '../spatial/surfaces'
 
 interface IngredientLocation {
+  cabinetId: string
   label: string
   /** Display shelf number, counting from one. */
   shelf: number
@@ -36,7 +37,9 @@ export function recipeLocations(recipe: Recipe, inventory: InventoryItem[], conf
     const locations = new Map<string, IngredientLocation>()
     for (const item of inventory) {
       if (!item.cabinetId.trim() || normalizeIngredient(item.name) !== name) continue
-      locations.set(`${item.cabinetId}/${item.shelf}`, { label: locationLabel(config, item.cabinetId), shelf: item.shelf + 1 })
+      locations.set(`${item.cabinetId}/${item.shelf}`, {
+        cabinetId: item.cabinetId, label: locationLabel(config, item.cabinetId), shelf: item.shelf + 1,
+      })
     }
     return { ...ingredient, locations: [...locations.values()] }
   })

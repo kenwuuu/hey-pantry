@@ -245,8 +245,19 @@ export function surfaceFace(c: CabinetSpec, cfg: KitchenConfig): SurfaceFace {
   }
 }
 
+/** Every door that can take projection: recipe doors and animation-only doors. */
 export function projectableSurfaces(cfg: KitchenConfig): SurfaceFace[] {
   return cfg.cabinets.filter(canProject).map((c) => surfaceFace(c, cfg))
+}
+
+/** Whether recipe content may appear on a cabinet: projectable and not limited to animations. */
+export function canShowRecipe(c: CabinetSpec): boolean {
+  return canProject(c) && c.recipeContent !== false
+}
+
+/** Doors the recipe can be placed on. Selection, proximity and pinning use these. */
+export function recipeSurfaces(cfg: KitchenConfig): SurfaceFace[] {
+  return cfg.cabinets.filter(canShowRecipe).map((c) => surfaceFace(c, cfg))
 }
 
 interface FloorObstacle {

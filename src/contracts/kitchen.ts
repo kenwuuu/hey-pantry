@@ -61,6 +61,12 @@ export interface CabinetSpec {
   /** Whether the door face may receive projected content. */
   projectable: boolean
   /**
+   * Whether recipe content may appear on this door. Defaults to true. Set it
+   * false to keep a projectable door for animations and voice feedback only:
+   * it is still mapped and animated, but never selected for the recipe.
+   */
+  recipeContent?: boolean
+  /**
    * Vertical band of the door used for content, as height above the floor.
    * Defaults to the whole door. Tall doors use an eye-level band.
    */

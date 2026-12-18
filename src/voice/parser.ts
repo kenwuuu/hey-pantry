@@ -54,8 +54,13 @@ export function parseUtterance(raw: string): ParsedIntent {
   let m: RegExpMatchArray | null
 
   if (/^trace (?:all )?(?:the )?cabinets$/.test(s)) return { name: 'animation.trace', slots: {}, confidence: 0.97 }
-  if ((m = s.match(/^play (?:a |the )?wave(?: (?:on|across) (?:the )?(.+))?$/))) {
-    return { name: 'animation.wave', slots: m[1] ? { surface: m[1].replace(/^cabinet /, '') } : {}, confidence: 0.96 }
+  if (/^trace (?:the )?(?:individual cabinets|cabinets individually)$/.test(s)) return { name: 'animation.trace', slots: { mode: 'individual' }, confidence: 0.97 }
+  if (/^trace (?:the )?cabinet groups$/.test(s)) return { name: 'animation.trace', slots: {}, confidence: 0.97 }
+  if ((m = s.match(/^play (?:a |the )?(wave|ripple)(?: (?:on|across) (?:the )?(.+?))?(?: (and hold))?$/))) {
+    const slots: ParsedIntent['slots'] = {}
+    if (m[2]) slots.surface = m[2].replace(/^cabinet /, '')
+    if (m[3]) slots.mode = 'hold'
+    return { name: m[1] === 'wave' ? 'animation.wave' : 'animation.ripple', slots, confidence: 0.96 }
   }
 
   if (/^(next|next step|go on|continue|what's next|whats next|done)$/.test(s)) return { name: 'recipe.next', slots: {}, confidence: 0.97 }
@@ -113,8 +118,11 @@ export function parseUtterance(raw: string): ParsedIntent {
 export const SAMPLE_UTTERANCES = [
   'Where are the ingredients for shrimp fried rice?',
   'Trace the cabinets',
+  'Trace individual cabinets',
   'Play a wave on the cabinets',
   'Play a wave on cabinet U2',
+  'Play a ripple on the cabinets',
+  'Play a ripple and hold',
   'next step',
   'previous step',
   'go to step 3',

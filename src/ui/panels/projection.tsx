@@ -6,7 +6,7 @@ import { fixedProjectorAim, isMotorizedProjector, projectorCoverage } from '../.
 import { initialRasterQuad, rasterMappingFor, sameRasterResolution } from '../../spatial/rasterMapping'
 import { projectableSurfaces, surfaceFace, type SurfaceFace } from '../../spatial/surfaces'
 import { WALL_SURFACE_ID } from '../../contracts/kitchen'
-import { mappableSurfaces, openProjectorWindow, outputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
+import { mappableSurfaces, openProjectorWindow, outputSurface, recipeOutputSurface, setRasterMapping, useProjectorOutput } from '../../state/projectorOutput'
 import { app, useApp } from '../../state/store'
 import { ContentPreview, DoorView, RasterView } from '../common/OpticsViews'
 import { ProjectorOutput } from '../common/ProjectorOutput'
@@ -38,7 +38,8 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
   const onWall = cfg.projectionTarget === 'wall' && !!cfg.wallSurface
   const activeFace = onWall
     ? surfaces.find((f) => f.id === WALL_SURFACE_ID)
-    : mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : cab
+    : mode === 'project' && follow ? faces.find((f) => f.id === trackedId) : mode === 'project' ? recipeOutputSurface(cfg, cabinetId) : cab
+  const animationOnly = !!cab && !onWall && !recipeOutputSurface(cfg, cab.id)
   const activeMapping = rasterMappingFor(cfg, activeFace?.id ?? null)
 
   return (
@@ -49,6 +50,7 @@ function ProjectorOutputControls({ faces }: { faces: SurfaceFace[] }) {
           options={[{ value: 'doors', label: 'Doors' }, { value: 'wall', label: 'Back wall', title: cfg.wallSurface ? undefined : 'Set up the wall band in Kitchen → Wall' }]} />
       </div>
       {onWall && <p className="mb-2 text-[12px] text-fg-dim">The window follows you along the wall band and stops at its ends. Map the band once below.</p>}
+      {animationOnly && <p className="mb-2 text-[12px] text-amber">{cab.label} is set to animations only. Map it for animations and voice feedback; the recipe never shows on it.</p>}
       <div className="mb-2 flex flex-wrap gap-1">
         <Btn onClick={() => setBlocked(!openProjectorWindow())}>{popup ? 'Focus projector window' : 'Open projector window'}</Btn>
         {mode && <Btn onClick={() => useProjectorOutput.setState({ mode: null, draft: null })}>Stop output</Btn>}
@@ -242,7 +244,7 @@ export function ProjectionStage() {
   const trackedId = useApp((s) => s.providerStatus === 'running' ? s.frame?.selection.activeId ?? null : null)
   const { mode, cabinetId, follow } = useProjectorOutput(useShallow(({ mode, cabinetId, follow }) => ({ mode, cabinetId, follow })))
   const outputSurfaceId = mode === 'project' && cfg.projectionTarget === 'wall' && cfg.wallSurface ? WALL_SURFACE_ID
-    : mode === 'project' && follow ? trackedId : outputSurface(cfg, cabinetId)?.id ?? null
+    : mode === 'project' && follow ? trackedId : mode === 'project' ? recipeOutputSurface(cfg, cabinetId)?.id ?? null : outputSurface(cfg, cabinetId)?.id ?? null
   const surfaceId = mode === 'blackout' ? null : mode ? outputSurfaceId : modelSurfaceId
   const events = useApp((s) => s.events)
   const transitions = useMemo(() => events.filter((e) => e.kind === 'transition').slice(-6).reverse(), [events])

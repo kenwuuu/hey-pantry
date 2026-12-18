@@ -20,7 +20,7 @@ import { aimImageCenter, fixedProjectorAim, isMotorizedProjector } from '../../s
 import { fullWallBand, wallCentreRange, wallReach, wallWindowSize } from '../../spatial/wallSurface'
 import { rasterMappingFor } from '../../spatial/rasterMapping'
 import { cameraCoverage, checkSpec, surfaceOptics, type IssueArea, type SpecIssue } from '../../spatial/specCheck'
-import { cabinetAngle, cabinetFrontWidth, canProject, cornerBoxDepth, cornerCabinet, doorOf, surfaceFace } from '../../spatial/surfaces'
+import { cabinetAngle, cabinetFrontWidth, canProject, canShowRecipe, cornerBoxDepth, cornerCabinet, doorOf, surfaceFace } from '../../spatial/surfaces'
 import { deg } from '../../spatial/vec'
 import { app, useApp } from '../../state/store'
 import { Btn, Prov, Readout, Section, Seg, Tiles } from '../common/primitives'
@@ -435,7 +435,7 @@ function CabinetsTab() {
                 <button
                   key={x.id}
                   onClick={() => choose(x.id)}
-                  title={`${x.kind}${canProject(x) ? ' · projectable' : ''}`}
+                  title={`${x.kind}${canShowRecipe(x) ? ' · projectable' : canProject(x) ? ' · animations only' : ''}`}
                   className={`rounded-[2px] border px-1.5 py-[2px] font-mono text-[11px] ${sel === x.id ? 'border-cyan/60 bg-cyan/12 text-cyan' : 'border-line text-fg-dim hover:text-fg'} ${canProject(x) ? '' : 'opacity-70'}`}
                 >
                   {x.label}
@@ -662,6 +662,13 @@ function ProjectionSection({ c, patch }: { c: CabinetSpec; patch: (p: Partial<Ca
       <label className={`flex items-center gap-2 py-[3px] text-[12.5px] ${solid ? 'text-fg-dim' : 'text-fg-mute'}`}>
         <input type="checkbox" disabled={!solid} checked={c.projectable && solid} onChange={(e) => patch({ projectable: e.target.checked })} className="accent-cyan" />
         Show content on this door
+      </label>
+      <label className={`flex items-center gap-2 py-[3px] pl-5 text-[12.5px] ${face ? 'text-fg-dim' : 'text-fg-mute'}`}
+        title="Off: the door is still mapped and gets animations and voice feedback, but the recipe never goes here.">
+        <input type="checkbox" disabled={!face} checked={!!face && c.recipeContent !== false}
+          onChange={(e) => patch({ recipeContent: e.target.checked ? undefined : false })} className="accent-cyan" />
+        Recipe can show here
+        {face && c.recipeContent === false && <span className="font-mono text-[10.5px] text-amber">animations only</span>}
       </label>
       {face && (
         <>

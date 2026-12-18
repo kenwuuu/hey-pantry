@@ -15,7 +15,7 @@ import { estimateHomography } from '../spatial/homography'
 import { isMotorizedProjector, projectorCoverage, projectorTarget, solveProjection } from '../spatial/projector'
 import { computeProximity } from '../spatial/proximity'
 import { initialSelection, restrictFixedSelection, stepSelection } from '../spatial/selection'
-import { projectableSurfaces, type SurfaceFace } from '../spatial/surfaces'
+import { recipeSurfaces, type SurfaceFace } from '../spatial/surfaces'
 import { clamp, len2, len3, sub3, v2, v3, xy } from '../spatial/vec'
 import { parseUtterance } from '../voice/parser'
 import { synthesiseDetection } from './detector'
@@ -216,7 +216,7 @@ export class SimulationProvider implements DataProvider {
     this.cam = buildCameraModel(cfg.camera)
     this.person.height = cfg.occupant.heightM
     this.person.radius = cfg.occupant.shoulderWidthM / 2
-    this.faces = projectableSurfaces(cfg)
+    this.faces = recipeSurfaces(cfg)
     const pts = cfg.floorCalibration
     this.H = estimateHomography(
       pts.map((p) => ({ x: p.image.u, y: p.image.v })),
@@ -631,7 +631,7 @@ export class SimulationProvider implements DataProvider {
       case 'projection.pin': {
         const raw = String(intent.slots.surface)
         const id = raw === 'HERE' ? this.selection.activeId : this.faces.find((f) => f.id.toUpperCase() === raw)?.id ?? null
-        if (!id) return { ok: false, action: 'none', detail: raw === 'HERE' ? 'No active surface' : `Unknown or non-projectable surface ${raw}` }
+        if (!id) return { ok: false, action: 'none', detail: raw === 'HERE' ? 'No active surface' : `${raw} is unknown or can't show the recipe` }
         if (!this.pin(id, 'voice')) return { ok: false, action: 'none', detail: `${id} is outside fixed projector coverage` }
         return { ok: true, action: `pin → ${id}` }
       }

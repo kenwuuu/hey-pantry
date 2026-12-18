@@ -3,7 +3,7 @@ import type { ProjectorState, SelectionState, TelemetryFrame } from '../contract
 import { isMotorizedProjector, projectorCoverage, projectorTarget, solveProjection } from '../spatial/projector'
 import { computeProximity } from '../spatial/proximity'
 import { initialSelection, restrictFixedSelection, stepSelection } from '../spatial/selection'
-import { projectableSurfaces, type SurfaceFace } from '../spatial/surfaces'
+import { recipeSurfaces, type SurfaceFace } from '../spatial/surfaces'
 
 type PartialFrame = Partial<TelemetryFrame> & Pick<TelemetryFrame, 'seq' | 't' | 'detections' | 'track' | 'health'>
 
@@ -25,7 +25,7 @@ export class FrameDeriver {
 
   setConfig(cfg: KitchenConfig) {
     this.cfg = cfg
-    this.faces = projectableSurfaces(cfg)
+    this.faces = recipeSurfaces(cfg)
   }
 
   setBackendConfig(cfg: KitchenConfig) {

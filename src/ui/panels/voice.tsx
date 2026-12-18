@@ -5,6 +5,7 @@ import { stopReadingRecipe, useRecipeSpeech } from '../../state/recipeSpeech'
 import { app, useApp } from '../../state/store'
 import { SAMPLE_UTTERANCES } from '../../voice/parser'
 import { useSpeechRecognition } from '../../voice/useSpeechRecognition'
+import { VoiceProjectionControls } from '../../voiceviz/VoiceProjectionControls'
 import { Prov, Readout, Section } from '../common/primitives'
 import { fmt } from '../common/theme'
 import { StageTitle } from './Stage'
@@ -109,6 +110,8 @@ export function VoicePanel() {
           </dl>
         </Section>
       )}
+
+      <VoiceProjectionControls />
 
       <Section title="Acoustic path" aside={<Prov p="DER" />}>
         <Readout label="mic array" value={`ceiling @ ${cfg.projector.id}`} p="CFG" />

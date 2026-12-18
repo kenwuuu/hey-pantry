@@ -2,7 +2,7 @@ import { WALL_SURFACE_ID, type KitchenConfig, type WallId } from '../contracts/k
 import { buildCameraModel, inFrame, projectPoint } from './camera'
 import { overlappingCabinets, wallLength } from './layout'
 import { projectorCoverage, projectorTarget, solveProjection, type ProjectionCoverage } from './projector'
-import { canProject, doorOf, floorObstacleContains, floorObstacles, projectableSurfaces } from './surfaces'
+import { canProject, canShowRecipe, doorOf, floorObstacleContains, floorObstacles, projectableSurfaces } from './surfaces'
 import { v3 } from './vec'
 import { rasterMappingFor } from './rasterMapping'
 import { isMotorizedProjector } from './projector'
@@ -166,6 +166,7 @@ export function checkSpec(cfg: KitchenConfig, len: (m: number) => string): SpecI
   }
   const faces = projectableSurfaces(cfg)
   if (faces.length === 0) push('bad', 'cabinets', 'No cabinet can take projection: mark at least one solid door projectable')
+  else if (!cfg.cabinets.some(canShowRecipe)) push('bad', 'cabinets', 'No door can show the recipe: every projectable door is set to animations only')
   for (const f of faces) {
     if (f.contentWidth < 0.15 || f.contentHeight < 0.12)
       push('warn', 'cabinets', `${f.label}'s content area is only ${len(f.contentWidth)} × ${len(f.contentHeight)} after margins, frame and handles`, f.id)

@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import type { Pixel, Quad } from '../contracts/geometry'
 import { WALL_SURFACE_ID, type KitchenConfig, type ProjectorSpec, type RasterMapping } from '../contracts/kitchen'
 import { isRasterQuad, sameRasterResolution } from '../spatial/rasterMapping'
-import { canProject, surfaceFace } from '../spatial/surfaces'
+import { canProject, canShowRecipe, surfaceFace } from '../spatial/surfaces'
 import { wallWindowSize } from '../spatial/wallSurface'
 import { app } from './store'
 
@@ -120,4 +120,14 @@ export function openProjectorWindow(): boolean {
   }, { once: true })
   useProjectorOutput.setState({ popup: child, mode: mode ?? 'calibrate' })
   return true
+}
+
+/**
+ * The fixed surface the recipe goes to when output does not follow the
+ * person: the picked surface, unless it is an animation-only door.
+ */
+export function recipeOutputSurface(cfg: KitchenConfig, id: string | null): OutputSurface | undefined {
+  const surface = outputSurface(cfg, id)
+  const cabinet = cfg.cabinets.find((c) => c.id === surface?.id)
+  return cabinet && !canShowRecipe(cabinet) ? undefined : surface
 }

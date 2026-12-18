@@ -22,7 +22,7 @@ const GRAMMAR: [string, string][] = [
   ['recipe.goto', '"go to step 4"'],
   ['recipe.gather', '"show the ingredients", "what do I need"'],
   ['recipe.ingredientLocations', '"where are the ingredients for shrimp fried rice?"'],
-  ['animation.trace / wave', '"trace the cabinets", "play a wave on cabinet U2"'],
+  ['animation.trace / wave / ripple', '"trace individual cabinets", "trace cabinet groups", "play a wave on cabinet U2", "play a ripple and hold"'],
   ['inventory.locate', '"where is the cumin"'],
   ['inventory.add', '"add two cans of chickpeas [to P1]"'],
   ['inventory.use', '"used 200 grams of rice", "we\'re out of oil"'],

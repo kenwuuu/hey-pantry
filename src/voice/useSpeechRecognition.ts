@@ -10,7 +10,7 @@ interface Recognition {
   lang: string
   continuous: boolean
   interimResults: boolean
-  onresult: ((event: { results: ArrayLike<{ 0: RecognitionAlternative; isFinal: boolean }> }) => void) | null
+  onresult: ((event: { resultIndex?: number; results: ArrayLike<{ 0: RecognitionAlternative; isFinal: boolean }> }) => void) | null
   onerror: ((event: { error: string }) => void) | null
   onend: (() => void) | null
   start(): void
@@ -57,27 +57,45 @@ export function useSpeechRecognition() {
     setListening(false)
   }
 
-  function listen(onTranscript: (transcript: string, confidence?: number) => void) {
+  function listen(onTranscript: (transcript: string, confidence?: number) => void, continuous = false) {
     if (!SpeechRecognition || active.current) return
     try {
       const recognition = new SpeechRecognition()
       active.current = recognition
       recognition.lang = 'en-US'
-      recognition.continuous = false
+      recognition.continuous = continuous
       recognition.interimResults = false
       let result: RecognitionAlternative | undefined
-      recognition.onresult = ({ results }) => {
+      recognition.onresult = ({ results, resultIndex }) => {
         if (active.current !== recognition) return
+        if (continuous) {
+          for (const entry of Array.from(results).slice(resultIndex ?? 0)) {
+            if (entry.isFinal && entry[0].transcript.trim()) onTranscript(entry[0].transcript, entry[0].confidence || undefined)
+          }
+          return
+        }
         result = Array.from(results).find((entry) => entry.isFinal)?.[0]
       }
       recognition.onerror = ({ error: reason }) => {
         if (active.current !== recognition) return
+        if (continuous && reason === 'no-speech') return
         active.current = null
         setListening(false)
         setError(errors[reason] ?? 'Speech recognition couldn’t finish. Try again or type the command below.')
       }
       recognition.onend = () => {
         if (active.current !== recognition) return
+        if (continuous) {
+          window.setTimeout(() => {
+            if (active.current !== recognition) return
+            try { recognition.start() } catch {
+              active.current = null
+              setListening(false)
+              setError('Voice control stopped. Enable it again to scan hands-free.')
+            }
+          }, 250)
+          return
+        }
         active.current = null
         setListening(false)
         if (result?.transcript.trim()) onTranscript(result.transcript, result.confidence || undefined)

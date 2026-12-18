@@ -11,11 +11,12 @@ from uuid import uuid4
 from anyio import CancelScope, create_task_group
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from .counter import router as counter_router
 from .inventory import InventoryItem, InventoryStore
 from .recipes import Recipe, RecipeStore
 from .vision import CameraPipeline, FloorTracker, Kitchen
@@ -209,10 +210,14 @@ def create_app() -> FastAPI:
                 await run_in_threadpool(camera.close)
 
     app = FastAPI(title='Hey Pantry', lifespan=lifespan)
+    app.state.counter_origins = frozenset(origins)
+    app.state.counter_latest = None
+    app.state.counter_generation = 0
     app.add_middleware(
-        CORSMiddleware, allow_origins=origins, allow_methods=['GET', 'PUT', 'DELETE'],
+        CORSMiddleware, allow_origins=origins, allow_methods=['GET', 'POST', 'PUT', 'DELETE'],
         allow_headers=['Content-Type'],
     )
+    app.include_router(counter_router)
 
     @app.get('/api/inventory', response_model=list[InventoryItem])
     def list_inventory():
@@ -329,6 +334,11 @@ def create_app() -> FastAPI:
 
     frontend = os.getenv('HEY_PANTRY_FRONTEND')
     if frontend:
+        @app.get('/counter', include_in_schema=False)
+        @app.get('/counter/', include_in_schema=False)
+        async def counter_dashboard():
+            return FileResponse(Path(frontend) / 'index.html')
+
         app.mount('/', StaticFiles(directory=frontend, html=True), name='dashboard')
     return app
 

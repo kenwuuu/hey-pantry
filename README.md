@@ -131,6 +131,52 @@ be ready. Move the window to the projector display and enter fullscreen again.
 If the dashboard address changes, import your kitchen config from the old address
 to bring across the saved corner mappings.
 
+## Scan the counter with Gemini
+
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY` from
+[Google AI Studio](https://aistudio.google.com/apikey). Run `python3 run.py` and open
+**http://127.0.0.1:8765/counter**. The API key stays on the backend. The default model
+is `gemini-4-hydrogen`, configurable through `GEMINI_MODEL`.
+
+Start your webcam, enable voice, place the ingredients on the counter and say
+**scan the counter**. The existing workbench camera is reused if the launcher was
+started with `--camera`. You can also select **Scan counter** or scan a saved photo.
+Each scan submits one JPEG to Gemini, shows the labelled boxes on the same photo
+and orders identified ingredients by their first matching recipe step.
+
+### Spatial handoff for projection
+
+`POST /api/counter/scan` accepts a JPEG and returns a scan ID, original image width
+and height, model, recipe title and a list of detected objects. Each object has its
+own ID, label, ingredient, identification status, `box_2d` and `first_recipe_step`.
+`box_2d` is `[y_min, x_min, y_max, x_max]` in coordinates normalized to 0–1000.
+`GET /api/counter/latest` exposes the latest successful detection result in memory.
+A new scan clears the previous result while it is processing.
+
+### Implementation stages
+
+1. **Counter recognition — implemented.** Capture a single image on demand, detect
+   and label the visible items, validate their bounding boxes and expose the result
+   to the projection service. The simulated integration tests pass. Live recognition
+   accuracy still needs verification with a Gemini API key and real counter photos.
+2. **Recipe preparation layout — partially implemented.** Counter Scan currently
+   displays ingredients in first-use order. Add explicit preparation groups to the
+   recipe, such as dry and wet ingredients in a baking recipe. The recipe service
+   should assign each group to a physical counter zone, laid out left to right in
+   preparation order. Leave unclear or unmatched items unassigned for review. Verify
+   that a sample baking recipe produces the expected dry and wet zones.
+3. **Counter projection — planned.** Establish a counter coordinate system in
+   physical dimensions and calibrate the projector to the counter surface. Estimate
+   the image-to-counter homography from visible fixed reference points in each
+   submitted photo so a cabinet-mounted camera can swing between scans. Map the
+   normalized boxes to image pixels, then counter coordinates and finally projector
+   pixels. Draw labels, approximate outlines, destination zones and move arrows.
+   Tall items introduce perspective error on the counter plane, so place instructions
+   beside their approximate footprints. Tie the projection to the scan ID and refresh
+   with a new photo after items move. Verify projected positions against physical
+   reference points with the cabinet door at different angles before using them to
+   direct placement.
+
 ## Calibrate a fixed projector
 
 1. Extend your desktop onto the projector. In *08 Kitchen → Projector*, leave

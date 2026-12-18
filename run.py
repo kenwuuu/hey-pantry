@@ -62,9 +62,11 @@ def main():
                       ready=(ROOT / 'node_modules/vite/package.json').is_file())
     subprocess.run([npm, 'run', 'build'], cwd=ROOT, check=True)
 
-    print(f'Open {url}/?live=1 to start cooking. Press Ctrl+C to stop Hey Pantry.', flush=True)
-    return subprocess.run([str(python), '-m', 'uvicorn', 'backend.app:app',
-                           '--host', '127.0.0.1', '--port', str(args.port)], cwd=ROOT, env=env).returncode
+    print(f'Open {url}/counter to scan the counter or {url}/?live=1 to start cooking. Press Ctrl+C to stop Hey Pantry.', flush=True)
+    server = [str(python), '-m', 'uvicorn', 'backend.app:app', '--host', '127.0.0.1', '--port', str(args.port)]
+    if (ROOT / '.env').is_file():
+        server.extend(['--env-file', str(ROOT / '.env')])
+    return subprocess.run(server, cwd=ROOT, env=env).returncode
 
 
 if __name__ == '__main__':

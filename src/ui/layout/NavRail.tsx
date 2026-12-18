@@ -66,6 +66,10 @@ export function NavRail() {
             </button>
           )
         })}
+        <a href="/counter" className="flex items-center gap-3 rounded-[3px] px-2.5 py-[9px] text-fg-dim hover:bg-ink-800 hover:text-fg">
+          <I><rect x="3" y="5" width="14" height="10" rx="1" /><path d="M7 5l1-2h4l1 2" /><circle cx="10" cy="10" r="3" /></I>
+          <span className="flex-1 text-[13.5px]">Counter scan</span>
+        </a>
       </div>
       <ProjectionLockCard />
       <div className="flex-1" />
